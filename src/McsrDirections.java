@@ -28,7 +28,7 @@ public class McsrDirections {
     private static final Pattern TELEPORT = Pattern.compile("(?:^|\\s)tp\\s+@s\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)(?:\\s|$)");
     private static final Pattern DIMENSION = Pattern.compile("\\bin\\s+([a-z0-9_:.-]+)\\s+run\\s+tp\\b");
     private static final Color BG = new Color(0x2d3138), ROW = new Color(0x292b43), WHITE = new Color(0xeeeeef), RED = new Color(0xdc7477), GREEN = new Color(0x00ce29);
-    private final JFrame frame = new JFrame("MCSR Directions v0.12.0");
+    private final JFrame frame = new JFrame("MCSR Directions v1.0.0");
     private final JTextField targetX = new JTextField(7), targetZ = new JTextField(7);
     private final JComboBox<String> targetDimension = new JComboBox<>(new String[]{"Overworld", "Nether"});
     private final JLabel position = label("Waiting for a Minecraft F3+C snapshot", 13), status = label("Enter target coordinates, then press F3+C in Minecraft.", 13);
@@ -39,6 +39,8 @@ public class McsrDirections {
     private GlobalHotkeys hotkeys;
     private final Preferences preferences = Preferences.userNodeForPackage(McsrDirections.class);
     private boolean useClipboardListener = preferences.getBoolean("useClipboardListener", false);
+    private String ownIgn = preferences.get("ownIgn", "2Mx");
+    private boolean showOwnLocation = preferences.getBoolean("showOwnLocation", true);
     private boolean autoColumnWidths = preferences.getBoolean("autoColumnWidths", true);
     private boolean fitWindowToColumns = preferences.getBoolean("fitWindowToColumns", true);
     private boolean fitWindowHeight = preferences.getBoolean("fitWindowHeight", true);
@@ -276,21 +278,36 @@ public class McsrDirections {
         structureRows.put(type, new StructureLocation(new PlayerRow(structureName(type), value.x(), value.z()), structureIsNetherOnly(type)));
         saveStructure(type); rebuildPlayerRows(); if (isNew) applyAppearance();
     }
+    static boolean matchesOwnIgn(String configured, String player) {
+        return configured != null && !configured.isEmpty() && player != null && configured.equalsIgnoreCase(player);
+    }
+    static boolean shouldTrackPlayer(boolean showOwn, String configured, String player) {
+        return showOwn || !matchesOwnIgn(configured, player);
+    }
+    private void removeOwnRowIfHidden() {
+        if (showOwnLocation || ownIgn.isEmpty()) return;
+        if (playerRows.remove(ownIgn.toLowerCase(Locale.ROOT)) != null) {
+            savePlayers(); rebuildPlayerRows(); if (frame.isDisplayable()) applyAppearance();
+        }
+    }
     private void savePlayers() {
         StringBuilder saved = new StringBuilder();
         for (PlayerRow row : playerRows.values()) saved.append(row.name.getText()).append('|').append(row.x).append('|').append(row.z).append('\n');
         preferences.put("chatPlayers", saved.toString());
     }
     private void restorePlayers() {
+        boolean skippedOwnRow = false;
         for (String line : preferences.get("chatPlayers", "").split("\n")) {
             String[] fields = line.split("\\|", -1);
             if (fields.length != 3 || !fields[0].matches("[A-Za-z0-9_]{1,16}")) continue;
+            if (!shouldTrackPlayer(showOwnLocation, ownIgn, fields[0])) { skippedOwnRow = true; continue; }
             try {
                 double x = Double.parseDouble(fields[1]), z = Double.parseDouble(fields[2]);
                 if (Double.isFinite(x) && Double.isFinite(z) && Math.abs(x) <= 30000000 && Math.abs(z) <= 30000000 && playerRows.size() < 6)
                     playerRows.put(fields[0].toLowerCase(Locale.ROOT), new PlayerRow(fields[0], x, z));
             } catch (NumberFormatException ignored) { }
         }
+        if (skippedOwnRow) savePlayers();
     }
     private static void addTableCell(JPanel table, JLabel cell) {
         int index = table.getComponentCount();
@@ -318,6 +335,7 @@ public class McsrDirections {
             int manualWidth = manualInput != null && manualInput.isVisible() ? manualInput.getPreferredSize().width : 0;
             int debugWidth = debugControls != null && debugControls.isVisible() ? debugControls.getPreferredSize().width : 0;
             int requiredWidth = ColumnsLayout.requiredWindowWidth(needed.width, manualWidth, debugWidth);
+            if (mainTitleBar != null) requiredWidth = Math.max(requiredWidth, mainTitleBar.getPreferredSize().width);
             int width = Math.min(usableWidth, requiredWidth);
             if ((!fitWindowToColumns && width > frame.getWidth()) || (fitWindowToColumns && width != frame.getWidth())) {
                 frame.setSize(width, frame.getHeight());
@@ -382,6 +400,7 @@ public class McsrDirections {
             }
         }
         for (PlayerRow row : playerRows.values()) {
+            row.name.setForeground(matchesOwnIgn(ownIgn, row.name.getText()) ? new Color(0xffd700) : WHITE);
             for (JLabel c : new JLabel[]{row.name, row.location, row.distance, row.nether, row.angle}) {
                 c.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, fontSize)); c.setOpaque(true); c.setBackground(ROW); c.setBorder(BorderFactory.createEmptyBorder(5, 3, 5, 3)); addTableCell(resultsTable, c);
             }
@@ -403,6 +422,7 @@ public class McsrDirections {
         updatePlayerRows();
     }
     private void acceptChatCoordinates(ChatLogReader.Coordinates value) {
+        if (!shouldTrackPlayer(showOwnLocation, ownIgn, value.player())) return;
         String key = value.player().toLowerCase(Locale.ROOT);
         PlayerRow row = playerRows.get(key);
         boolean changedCount = false;
@@ -536,8 +556,10 @@ public class McsrDirections {
         JPanel root = new JPanel(new BorderLayout()); root.setBackground(ROW);
         JPanel titleBar = new JPanel(new BorderLayout()); mainTitleBar = titleBar; titleBar.setBackground(new Color(0x1b1b28));
         JLabel title = label("MCSR Directions", 19); title.setBorder(BorderFactory.createEmptyBorder(0, 9, 0, 0));
-        JLabel version = label(" v0.12.0", 12); version.setForeground(new Color(0x9294a1));
-        JPanel titleText = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0)); titleText.setOpaque(false); titleText.add(title); titleText.add(version);
+        JLabel version = label(" v1.0.0", 12); version.setForeground(new Color(0x9294a1));
+        JLabel credit = label("  by 2Mx", 12); credit.setForeground(new Color(0xffd700));
+        FlowLayout titleLayout = new FlowLayout(FlowLayout.LEFT, 0, 0); titleLayout.setAlignOnBaseline(true);
+        JPanel titleText = new JPanel(titleLayout); titleText.setOpaque(false); titleText.add(title); titleText.add(version); titleText.add(credit);
         titleBar.add(titleText, BorderLayout.WEST);
         JPanel controls = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0)); controls.setOpaque(false);
         JButton settings = titleButton("⚙", "Settings"), minimize = titleButton("−", "Minimize"), close = titleButton("×", "Close");
@@ -545,7 +567,7 @@ public class McsrDirections {
         close.addActionListener(e -> frame.dispatchEvent(new WindowEvent(frame, WindowEvent.WINDOW_CLOSING)));
         dimensionIcon.setPreferredSize(new Dimension(34, 34)); dimensionIcon.setHorizontalAlignment(SwingConstants.CENTER); updateDimensionIcon();
         controls.add(dimensionIcon); controls.add(settings); controls.add(minimize); controls.add(close); titleBar.add(controls, BorderLayout.EAST);
-        installWindowDragging(titleBar, frame); installWindowDragging(titleText, frame); installWindowDragging(title, frame); installWindowDragging(version, frame);
+        installWindowDragging(titleBar, frame); installWindowDragging(titleText, frame); installWindowDragging(title, frame); installWindowDragging(version, frame); installWindowDragging(credit, frame);
         root.add(titleBar, BorderLayout.NORTH);
         JPanel panel = new JPanel(); panel.setBackground(ROW); panel.setLayout(new BoxLayout(panel, BoxLayout.Y_AXIS));
         resultsLayout = new ColumnsLayout(() -> autoColumnWidths, () -> columnWidths);
@@ -736,10 +758,10 @@ public class McsrDirections {
         JPanel content = new JPanel(new BorderLayout()); content.setBackground(ROW);
         JPanel tabBar = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0)); tabBar.setBackground(new Color(0x1b1b28));
         JPanel cards = new JPanel(new CardLayout()); cards.setBackground(ROW);
-        SettingsTab basicTab = new SettingsTab("Basic"), hotkeyTab = new SettingsTab("Hotkeys"), clipboardTab = new SettingsTab("Clipboard"), structuresTab = new SettingsTab("Locations"), columnsTab = new SettingsTab("Columns");
-        SettingsTab[] tabs = {basicTab, hotkeyTab, clipboardTab, structuresTab, columnsTab};
+        SettingsTab basicTab = new SettingsTab("Basic"), hotkeyTab = new SettingsTab("Hotkeys"), clipboardTab = new SettingsTab("Clipboard"), structuresTab = new SettingsTab("Locations"), columnsTab = new SettingsTab("Columns"), profileTab = new SettingsTab("Profile");
+        SettingsTab[] tabs = {basicTab, hotkeyTab, clipboardTab, structuresTab, columnsTab, profileTab};
         for (SettingsTab tab : tabs) tabBar.add(tab);
-        String[] cardNames = {"basic", "hotkeys", "clipboard", "structures", "columns"};
+        String[] cardNames = {"basic", "hotkeys", "clipboard", "structures", "columns", "profile"};
         for (int i = 0; i < tabs.length; i++) {
             final int index = i;
             tabs[i].addActionListener(e -> {
@@ -838,6 +860,26 @@ public class McsrDirections {
         });
         JLabel columnHint = label("Columns always grow to fit their contents.", 12); columnHint.setForeground(new Color(0xb7b9c9)); columnsPanel.add(columnHint);
         cards.add(columnsPanel, "columns");
+        JPanel profile = new JPanel(); profile.setBackground(ROW); profile.setBorder(BorderFactory.createEmptyBorder(18, 18, 18, 18)); profile.setLayout(new BoxLayout(profile, BoxLayout.Y_AXIS));
+        profile.add(label("Your Minecraft IGN", 16)); profile.add(Box.createVerticalStrut(8));
+        JPanel ignRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0)); ignRow.setBackground(ROW); ignRow.setAlignmentX(Component.LEFT_ALIGNMENT); ignRow.setMaximumSize(new Dimension(Integer.MAX_VALUE, 32));
+        JTextField ignField = new JTextField(ownIgn, 16); ignField.setBackground(new Color(0x202130)); ignField.setForeground(WHITE); ignField.setCaretColor(WHITE);
+        JButton saveIgn = actionButton("Save IGN"); ignRow.add(ignField); ignRow.add(Box.createHorizontalStrut(8)); ignRow.add(saveIgn); profile.add(ignRow);
+        JLabel ignStatus = label("", 12); ignStatus.setForeground(new Color(0xb7b9c9)); profile.add(Box.createVerticalStrut(6)); profile.add(ignStatus);
+        Runnable saveIgnAction = () -> {
+            String value = ignField.getText().trim();
+            if (!value.matches("[A-Za-z0-9_]{1,16}")) { ignStatus.setText("IGN must contain 1–16 letters, numbers, or underscores."); return; }
+            ownIgn = value; preferences.put("ownIgn", ownIgn); ignField.setText(value);
+            removeOwnRowIfHidden(); rebuildPlayerRows(); if (frame.isDisplayable()) applyAppearance();
+            ignStatus.setText("IGN saved.");
+        };
+        saveIgn.addActionListener(e -> saveIgnAction.run()); ignField.addActionListener(e -> saveIgnAction.run());
+        JCheckBox ownRow = new JCheckBox("Show my location", showOwnLocation);
+        ownRow.setForeground(WHITE); ownRow.setBackground(ROW); ownRow.setFocusPainted(false); ownRow.setIcon(new CheckIcon(false)); ownRow.setSelectedIcon(new CheckIcon(true)); ownRow.setIconTextGap(8);
+        ownRow.addActionListener(e -> { showOwnLocation = ownRow.isSelected(); preferences.putBoolean("showOwnLocation", showOwnLocation); removeOwnRowIfHidden(); });
+        profile.add(Box.createVerticalStrut(12)); profile.add(ownRow);
+        JLabel ownHint = label("When off, your ordinary chat coordinates are ignored.", 12); ownHint.setForeground(new Color(0xb7b9c9)); profile.add(Box.createVerticalStrut(5)); profile.add(ownHint);
+        cards.add(profile, "profile");
         root.add(content, BorderLayout.CENTER); dialog.setContentPane(root); dialog.setSize(520, 410); dialog.setLocationRelativeTo(frame); dialog.setVisible(true);
     }
     private void setClipboardMode(boolean listener) {

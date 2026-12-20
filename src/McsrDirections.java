@@ -19,7 +19,7 @@ public class McsrDirections {
     private static final Pattern TELEPORT = Pattern.compile("(?:^|\\s)tp\\s+@s\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)(?:\\s|$)");
     private static final Pattern DIMENSION = Pattern.compile("\\bin\\s+([a-z0-9_:.-]+)\\s+run\\s+tp\\b");
     private static final Color BG = new Color(0x2d3138), ROW = new Color(0x292b43), WHITE = new Color(0xeeeeef), RED = new Color(0xdc7477), GREEN = new Color(0x00ce29);
-    private final JFrame frame = new JFrame("MCSR Directions v0.2.0");
+    private final JFrame frame = new JFrame("MCSR Directions v0.2.1");
     private final JTextField targetX = new JTextField(7), targetZ = new JTextField(7);
     private final JComboBox<String> targetDimension = new JComboBox<>(new String[]{"Overworld", "Nether"});
     private final JLabel position = label("Waiting for a Minecraft F3+C snapshot", 13), status = label("Enter target coordinates, then press F3+C in Minecraft.", 13);
@@ -165,11 +165,21 @@ public class McsrDirections {
     private void show() {
         frame.setUndecorated(true);
         frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
+        // Reset the potentially oversized saved dimensions once when upgrading.
+        if (!preferences.getBoolean("stableWindowScale021", false)) {
+            windowSize = "Medium"; customWidth = 930; customHeight = 270;
+            preferences.put("windowSize", windowSize); preferences.putInt("customWidth", customWidth); preferences.putInt("customHeight", customHeight);
+            preferences.putBoolean("stableWindowScale021", true);
+        }
+        frame.getRootPane().getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW).put(KeyStroke.getKeyStroke("ctrl shift HOME"), "recoverWindow");
+        frame.getRootPane().getActionMap().put("recoverWindow", new AbstractAction() {
+            public void actionPerformed(java.awt.event.ActionEvent e) { recoverWindow(); }
+        });
         targetDimension.setSelectedIndex(1);
         JPanel root = new JPanel(new BorderLayout()); root.setBackground(ROW);
         JPanel titleBar = new JPanel(new BorderLayout()); titleBar.setBackground(new Color(0x1b1b28));
         JLabel title = label("MCSR Directions", 19); title.setBorder(BorderFactory.createEmptyBorder(0, 9, 0, 0));
-        JLabel version = label(" v0.2.0", 12); version.setForeground(new Color(0x9294a1));
+        JLabel version = label(" v0.2.1", 12); version.setForeground(new Color(0x9294a1));
         JPanel titleText = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0)); titleText.setOpaque(false); titleText.add(title); titleText.add(version);
         titleBar.add(titleText, BorderLayout.WEST);
         JPanel controls = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0)); controls.setOpaque(false);
@@ -203,7 +213,9 @@ public class McsrDirections {
             public void mouseDragged(MouseEvent e) {
                 if (start == null) return;
                 Point now = e.getLocationOnScreen();
-                customWidth = Math.max(760, original.width + now.x - start.x); customHeight = Math.max(270, original.height + now.y - start.y);
+                Rectangle screen = frame.getGraphicsConfiguration().getBounds();
+                customWidth = Math.max(760, Math.min(original.width + now.x - start.x, Math.max(760, screen.width)));
+                customHeight = Math.max(270, Math.min(original.height + now.y - start.y, Math.max(270, screen.height)));
                 windowSize = "Custom"; frame.setSize(customWidth, customHeight);
                 preferences.put("windowSize", windowSize); preferences.putInt("customWidth", customWidth); preferences.putInt("customHeight", customHeight);
             }
@@ -228,6 +240,11 @@ public class McsrDirections {
         update();
         status.setText("Cleared. Enter a target and press F3+C in Minecraft.");
     }
+    private void recoverWindow() {
+        windowSize = "Medium"; customWidth = 930; customHeight = 270;
+        preferences.put("windowSize", windowSize); preferences.putInt("customWidth", customWidth); preferences.putInt("customHeight", customHeight);
+        applyAppearance(); frame.setLocationRelativeTo(null);
+    }
     private void applyAppearance() {
         frame.setAlwaysOnTop(alwaysOnTop);
         try { frame.setOpacity(translucent ? 0.88f : 1f); }
@@ -235,7 +252,12 @@ public class McsrDirections {
         switch (windowSize) {
             case "Small" -> frame.setSize(760, 270);
             case "Large" -> frame.setSize(1100, 300);
-            case "Custom" -> frame.setSize(Math.max(760, customWidth), Math.max(270, customHeight));
+            case "Custom" -> {
+                Rectangle screen = frame.getGraphicsConfiguration().getBounds();
+                customWidth = Math.max(760, Math.min(customWidth, Math.max(760, screen.width)));
+                customHeight = Math.max(270, Math.min(customHeight, Math.max(270, screen.height)));
+                frame.setSize(customWidth, customHeight);
+            }
             default -> frame.setSize(930, 270);
         }
         int size = windowSize.equals("Small") ? 22 : windowSize.equals("Large") ? 34 : 28;
@@ -323,5 +345,11 @@ public class McsrDirections {
     private void updateHotkeyStatus() {
         if (toggleOk && resetOk) hotkeyStatus.setText("Toggle: " + toggleShortcut.display() + "   |   Reset: " + resetShortcut.display());
     }
-    public static void main(String[] args) { SwingUtilities.invokeLater(() -> new McsrDirections().show()); }
+    public static void main(String[] args) {
+        // Windows monitors can have different DPI settings. Keep the logical pixel scale
+        // fixed for this window so its size and drag coordinates stay stable across them.
+        if (System.getProperty("os.name").toLowerCase(Locale.ROOT).contains("windows"))
+            System.setProperty("sun.java2d.uiScale", "1");
+        SwingUtilities.invokeLater(() -> new McsrDirections().show());
+    }
 }

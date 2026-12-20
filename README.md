@@ -4,7 +4,7 @@ A standalone Minecraft Java Edition travel helper. Enter a target X/Z and briefl
 
 ## Run
 
-Install Java 17 or newer and open `release/McsrDirections-0.10.0.jar`, or run `java -jar release/McsrDirections-0.10.0.jar`. Older builds are in `release/older versions`.
+Install Java 17 or newer and open `release/McsrDirections-0.11.0.jar`, or run `java -jar release/McsrDirections-0.11.0.jar`. Older builds are in `release/older versions`.
 
 1. Select the target dimension (Nether is the default) and enter X and Z.
 2. Briefly press F3+C in Minecraft. Do not hold it: holding the keys can trigger Minecraft's debug crash.
@@ -34,4 +34,4 @@ Settings > Locations has a separate toggle for each type, enabled by default. Wh
 
 Each type is shown with its icon and keeps one location, saved across restarts. Bastion and Fortress coordinates always refer to the Nether. Their Overworld location is hidden, and distance and angle are shown only when your latest F3+C snapshot is from the Nether. Lava coordinates always refer to the Overworld; its Overworld and equivalent Nether positions and travel guidance are shown in either dimension. Previously saved location values are interpreted using these same fixed rules. Hiding a type retains its saved location; Reset clears all saved locations and pending announcements. The supplied direction text is not displayed.
 
-In Settings > Columns, automatic sizing is on by default. Turn it off to adjust each column’s preferred width with live sliders. Columns always grow to fit their current contents; if the display cannot fit the result, the table can scroll horizontally.
+In Settings > Columns, automatic sizing is on by default. Turn it off to adjust each column’s preferred width with live sliders. Columns always grow to fit their current contents; if the display cannot fit the result, the table can scroll horizontally. “Fit window to columns” is on by default and shrinks or expands the window to match. Dragging its width turns this option off, so your manual window size remains in control.

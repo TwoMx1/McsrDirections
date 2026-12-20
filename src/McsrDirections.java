@@ -28,7 +28,7 @@ public class McsrDirections {
     private static final Pattern TELEPORT = Pattern.compile("(?:^|\\s)tp\\s+@s\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)(?:\\s|$)");
     private static final Pattern DIMENSION = Pattern.compile("\\bin\\s+([a-z0-9_:.-]+)\\s+run\\s+tp\\b");
     private static final Color BG = new Color(0x2d3138), ROW = new Color(0x292b43), WHITE = new Color(0xeeeeef), RED = new Color(0xdc7477), GREEN = new Color(0x00ce29);
-    private final JFrame frame = new JFrame("MCSR Directions v0.10.0");
+    private final JFrame frame = new JFrame("MCSR Directions v0.11.0");
     private final JTextField targetX = new JTextField(7), targetZ = new JTextField(7);
     private final JComboBox<String> targetDimension = new JComboBox<>(new String[]{"Overworld", "Nether"});
     private final JLabel position = label("Waiting for a Minecraft F3+C snapshot", 13), status = label("Enter target coordinates, then press F3+C in Minecraft.", 13);
@@ -40,6 +40,8 @@ public class McsrDirections {
     private final Preferences preferences = Preferences.userNodeForPackage(McsrDirections.class);
     private boolean useClipboardListener = preferences.getBoolean("useClipboardListener", false);
     private boolean autoColumnWidths = preferences.getBoolean("autoColumnWidths", true);
+    private boolean fitWindowToColumns = preferences.getBoolean("fitWindowToColumns", true);
+    private JCheckBox fitWindowOption;
     private final int[] columnWidths = {
         preferences.getInt("columnWidth0", 90), preferences.getInt("columnWidth1", 160), preferences.getInt("columnWidth2", 80),
         preferences.getInt("columnWidth3", 160), preferences.getInt("columnWidth4", 170)
@@ -307,12 +309,15 @@ public class McsrDirections {
         }
         // Grow the window when a category requires more room, with scrolling as a
         // fallback on a display too narrow to fit all categories.
-        if (frame.isShowing() && needed.width > frame.getWidth()) {
+        if (frame.isShowing()) {
             Rectangle screen = frame.getGraphicsConfiguration().getBounds();
             Insets insets = Toolkit.getDefaultToolkit().getScreenInsets(frame.getGraphicsConfiguration());
-            int usableWidth = Math.max(760, screen.width - insets.left - insets.right);
-            int width = Math.min(usableWidth, needed.width + 20);
-            if (width > frame.getWidth()) {
+            int usableWidth = Math.max(350, screen.width - insets.left - insets.right);
+            int manualWidth = manualInput != null && manualInput.isVisible() ? manualInput.getPreferredSize().width : 0;
+            int debugWidth = debugControls != null && debugControls.isVisible() ? debugControls.getPreferredSize().width : 0;
+            int requiredWidth = ColumnsLayout.requiredWindowWidth(needed.width, manualWidth, debugWidth);
+            int width = Math.min(usableWidth, requiredWidth);
+            if ((!fitWindowToColumns && width > frame.getWidth()) || (fitWindowToColumns && width != frame.getWidth())) {
                 frame.setSize(width, frame.getHeight());
                 int left = screen.x + insets.left, right = screen.x + screen.width - insets.right;
                 if ((long) frame.getX() + width > right) frame.setLocation(Math.max(left, right - width), frame.getY());
@@ -507,7 +512,7 @@ public class McsrDirections {
         JPanel root = new JPanel(new BorderLayout()); root.setBackground(ROW);
         JPanel titleBar = new JPanel(new BorderLayout()); titleBar.setBackground(new Color(0x1b1b28));
         JLabel title = label("MCSR Directions", 19); title.setBorder(BorderFactory.createEmptyBorder(0, 9, 0, 0));
-        JLabel version = label(" v0.10.0", 12); version.setForeground(new Color(0x9294a1));
+        JLabel version = label(" v0.11.0", 12); version.setForeground(new Color(0x9294a1));
         JPanel titleText = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0)); titleText.setOpaque(false); titleText.add(title); titleText.add(version);
         titleBar.add(titleText, BorderLayout.WEST);
         JPanel controls = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0)); controls.setOpaque(false);
@@ -548,7 +553,11 @@ public class McsrDirections {
                 if (start == null) return;
                 Point now = e.getLocationOnScreen();
                 Rectangle screen = frame.getGraphicsConfiguration().getBounds();
-                customWidth = Math.max(760, Math.min(original.width + now.x - start.x, Math.max(760, screen.width)));
+                if (fitWindowToColumns && Math.abs(now.x - start.x) > 3) {
+                    fitWindowToColumns = false; preferences.putBoolean("fitWindowToColumns", false);
+                    if (fitWindowOption != null) fitWindowOption.setSelected(false);
+                }
+                customWidth = Math.max(350, Math.min(original.width + now.x - start.x, Math.max(350, screen.width)));
                 int extraHeight = extraResultRows() * 40;
                 int minimumBase = minimumContentHeight();
                 int desired = Math.max(minimumBase + extraHeight, Math.min(original.height + now.y - start.y, Math.max(minimumBase + extraHeight, screen.height)));
@@ -561,7 +570,7 @@ public class McsrDirections {
         grip.addMouseListener(resize); grip.addMouseMotionListener(resize); footer.add(grip, BorderLayout.EAST); footer.setPreferredSize(new Dimension(20, 15)); root.add(footer, BorderLayout.SOUTH);
         DocumentListener listener = new DocumentListener() { public void insertUpdate(DocumentEvent e) { saveTarget(); update(); } public void removeUpdate(DocumentEvent e) { saveTarget(); update(); } public void changedUpdate(DocumentEvent e) { saveTarget(); update(); } };
         targetX.getDocument().addDocumentListener(listener); targetZ.getDocument().addDocumentListener(listener); targetDimension.addActionListener(e -> { saveTarget(); updateDimensionIcon(); update(); });
-        root.add(panel, BorderLayout.CENTER); frame.setContentPane(root); frame.setMinimumSize(new Dimension(760, 170));
+        root.add(panel, BorderLayout.CENTER); frame.setContentPane(root); frame.setMinimumSize(new Dimension(350, 170));
         applyAppearance(); restoreWindowPosition(); frame.setVisible(true);
         Timer savePosition = new Timer(400, e -> saveWindowPosition()); savePosition.setRepeats(false);
         frame.addComponentListener(new ComponentAdapter() { public void componentMoved(ComponentEvent e) { if (frame.isShowing()) savePosition.restart(); } });
@@ -611,7 +620,7 @@ public class McsrDirections {
             case "Large" -> frame.setSize(1100, minimumContentHeight() + 30);
             case "Custom" -> {
                 Rectangle screen = frame.getGraphicsConfiguration().getBounds();
-                customWidth = Math.max(760, Math.min(customWidth, Math.max(760, screen.width)));
+                customWidth = Math.max(350, Math.min(customWidth, Math.max(350, screen.width)));
                 customHeight = Math.max(minimumContentHeight(), Math.min(customHeight, Math.max(minimumContentHeight(), screen.height)));
                 frame.setSize(customWidth, customHeight);
             }
@@ -771,11 +780,15 @@ public class McsrDirections {
         JCheckBox automaticColumns = new JCheckBox("Automatic column widths", autoColumnWidths);
         automaticColumns.setForeground(WHITE); automaticColumns.setBackground(ROW); automaticColumns.setFocusPainted(false); automaticColumns.setIcon(new CheckIcon(false)); automaticColumns.setSelectedIcon(new CheckIcon(true)); automaticColumns.setIconTextGap(8);
         columnsPanel.add(automaticColumns);
+        JCheckBox fitWindow = new JCheckBox("Fit window to columns", fitWindowToColumns); fitWindowOption = fitWindow;
+        fitWindow.setForeground(WHITE); fitWindow.setBackground(ROW); fitWindow.setFocusPainted(false); fitWindow.setIcon(new CheckIcon(false)); fitWindow.setSelectedIcon(new CheckIcon(true)); fitWindow.setIconTextGap(8);
+        fitWindow.addActionListener(e -> { fitWindowToColumns = fitWindow.isSelected(); preferences.putBoolean("fitWindowToColumns", fitWindowToColumns); refreshColumnLayout(); });
+        columnsPanel.add(fitWindow);
         String[] names = {"IGN", "Location", "Dist.", "Nether", "Angle"};
         JSlider[] sliders = new JSlider[names.length];
         for (int i = 0; i < names.length; i++) {
             final int column = i;
-            JPanel line = new JPanel(new BorderLayout(8, 0)); line.setBackground(ROW); line.setMaximumSize(new Dimension(Integer.MAX_VALUE, 42));
+            JPanel line = new JPanel(new BorderLayout(8, 0)); line.setBackground(ROW); line.setMaximumSize(new Dimension(Integer.MAX_VALUE, 36));
             JLabel name = label(names[i], 14); name.setPreferredSize(new Dimension(75, 24));
             int initialWidth = Math.max(40, Math.min(400, columnWidths[i]));
             JSlider slider = new JSlider(40, 400, initialWidth); sliders[i] = slider; slider.setBackground(ROW); slider.setEnabled(!autoColumnWidths);
@@ -788,7 +801,7 @@ public class McsrDirections {
             for (JSlider slider : sliders) slider.setEnabled(!autoColumnWidths);
             refreshColumnLayout();
         });
-        JLabel columnHint = label("Columns grow automatically to fit their contents.", 12); columnHint.setForeground(new Color(0xb7b9c9)); columnsPanel.add(columnHint);
+        JLabel columnHint = label("Columns always grow to fit their contents.", 12); columnHint.setForeground(new Color(0xb7b9c9)); columnsPanel.add(columnHint);
         cards.add(columnsPanel, "columns");
         root.add(content, BorderLayout.CENTER); dialog.setContentPane(root); dialog.setSize(520, 380); dialog.setLocationRelativeTo(frame); dialog.setVisible(true);
     }

@@ -24,6 +24,9 @@ public final class ColumnsLayout implements LayoutManager {
         }
         return widths;
     }
+    public static int requiredWindowWidth(int tableWidth, int manualWidth, int debugWidth) {
+        return Math.max(350, Math.max(tableWidth + 4, Math.max(manualWidth, debugWidth)));
+    }
     public static int[] allocate(int[] required, int available) {
         int[] result = required.clone();
         int total = 0; for (int width : result) total += width;

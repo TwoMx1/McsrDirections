@@ -28,7 +28,7 @@ public class McsrDirections {
     private static final Pattern TELEPORT = Pattern.compile("(?:^|\\s)tp\\s+@s\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)(?:\\s|$)");
     private static final Pattern DIMENSION = Pattern.compile("\\bin\\s+([a-z0-9_:.-]+)\\s+run\\s+tp\\b");
     private static final Color BG = new Color(0x2d3138), ROW = new Color(0x292b43), WHITE = new Color(0xeeeeef), RED = new Color(0xdc7477), GREEN = new Color(0x00ce29);
-    private final JFrame frame = new JFrame("MCSR Directions v0.9.0");
+    private final JFrame frame = new JFrame("MCSR Directions v0.9.1");
     private final JTextField targetX = new JTextField(7), targetZ = new JTextField(7);
     private final JComboBox<String> targetDimension = new JComboBox<>(new String[]{"Overworld", "Nether"});
     private final JLabel position = label("Waiting for a Minecraft F3+C snapshot", 13), status = label("Enter target coordinates, then press F3+C in Minecraft.", 13);
@@ -54,6 +54,7 @@ public class McsrDirections {
     private final JLabel dimensionIcon = new JLabel();
     private final JLabel manualName = cell();
     private JPanel debugDetails;
+    private JDialog settingsDialog;
     private JPanel debugControls;
     private JPanel resultsTable;
     private JScrollPane resultsScroll;
@@ -282,10 +283,15 @@ public class McsrDirections {
     }
     private static void addTableCell(JPanel table, JLabel cell) {
         int index = table.getComponentCount();
-        double[] widths = {1.0, 1.4, 0.7, 1.4, 2.2};
+        double[] widths = {1.0, 1.4, 0.7, 1.4, 1.8};
         GridBagConstraints c = new GridBagConstraints();
         c.gridx = index % 5; c.gridy = index / 5; c.weightx = widths[c.gridx]; c.weighty = 1; c.fill = GridBagConstraints.BOTH;
-        cell.setMinimumSize(new Dimension(0, 0)); table.add(cell, c);
+        cell.setMinimumSize(new Dimension(0, 0));
+        if (c.gridy > 0) {
+            javax.swing.border.Border padding = cell.getBorder();
+            cell.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(1, 0, 0, 0, new Color(0x1b1d30)), padding));
+        }
+        table.add(cell, c);
     }
     private int extraResultRows() {
         return Math.max(0, (manualEnabled ? 1 : 0) + playerRows.size() + visibleStructures() - 1);
@@ -481,7 +487,7 @@ public class McsrDirections {
         JPanel root = new JPanel(new BorderLayout()); root.setBackground(ROW);
         JPanel titleBar = new JPanel(new BorderLayout()); titleBar.setBackground(new Color(0x1b1b28));
         JLabel title = label("MCSR Directions", 19); title.setBorder(BorderFactory.createEmptyBorder(0, 9, 0, 0));
-        JLabel version = label(" v0.9.0", 12); version.setForeground(new Color(0x9294a1));
+        JLabel version = label(" v0.9.1", 12); version.setForeground(new Color(0x9294a1));
         JPanel titleText = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0)); titleText.setOpaque(false); titleText.add(title); titleText.add(version);
         titleBar.add(titleText, BorderLayout.WEST);
         JPanel controls = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0)); controls.setOpaque(false);
@@ -637,8 +643,35 @@ public class McsrDirections {
             g2.dispose();
         }
     }
+    private static class SettingsTab extends JButton {
+        private boolean selected;
+        private boolean hovered;
+        SettingsTab(String title) {
+            super(title); setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 14));
+            setBorder(BorderFactory.createEmptyBorder(7, 10, 7, 10)); setFocusPainted(false);
+            setContentAreaFilled(false); setOpaque(false); setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+            addMouseListener(new MouseAdapter() {
+                public void mouseEntered(MouseEvent e) { hovered = true; updateStyle(); }
+                public void mouseExited(MouseEvent e) { hovered = false; updateStyle(); }
+            });
+            updateStyle();
+        }
+        void setActive(boolean active) { selected = active; updateStyle(); }
+        private void updateStyle() {
+            setForeground(selected && !hovered ? new Color(0xc0c0c0) : new Color(0xe5e5e5));
+            repaint();
+        }
+        protected void paintComponent(Graphics graphics) {
+            graphics.setColor(selected ? new Color(0x33383d) : hovered ? new Color(0x373c42) : new Color(0x202130));
+            graphics.fillRect(0, 0, getWidth(), getHeight());
+            super.paintComponent(graphics);
+        }
+    }
     private void showSettings() {
-        JDialog dialog = new JDialog(frame, "Settings", true); dialog.setUndecorated(true);
+        if (settingsDialog != null && settingsDialog.isDisplayable()) { settingsDialog.dispose(); return; }
+        JDialog dialog = new JDialog(frame, "Settings", false); dialog.setUndecorated(true);
+        settingsDialog = dialog; dialog.setDefaultCloseOperation(JDialog.DISPOSE_ON_CLOSE);
+        dialog.addWindowListener(new WindowAdapter() { public void windowClosed(WindowEvent e) { if (settingsDialog == dialog) settingsDialog = null; } });
         JPanel root = new JPanel(new BorderLayout()); root.setBackground(ROW);
         JPanel titleBar = new JPanel(new BorderLayout()); titleBar.setBackground(new Color(0x1b1b28));
         JLabel heading = label("Settings", 19); heading.setBorder(BorderFactory.createEmptyBorder(0, 10, 0, 0));
@@ -648,11 +681,18 @@ public class McsrDirections {
         JPanel content = new JPanel(new BorderLayout()); content.setBackground(ROW);
         JPanel tabBar = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0)); tabBar.setBackground(new Color(0x1b1b28));
         JPanel cards = new JPanel(new CardLayout()); cards.setBackground(ROW);
-        JButton basicTab = actionButton("Basic"), hotkeyTab = actionButton("Hotkeys"), clipboardTab = actionButton("Clipboard"), structuresTab = actionButton("Locations"); tabBar.add(basicTab); tabBar.add(hotkeyTab); tabBar.add(clipboardTab); tabBar.add(structuresTab);
-        basicTab.addActionListener(e -> ((CardLayout) cards.getLayout()).show(cards, "basic"));
-        hotkeyTab.addActionListener(e -> ((CardLayout) cards.getLayout()).show(cards, "hotkeys"));
-        clipboardTab.addActionListener(e -> ((CardLayout) cards.getLayout()).show(cards, "clipboard"));
-        structuresTab.addActionListener(e -> ((CardLayout) cards.getLayout()).show(cards, "structures"));
+        SettingsTab basicTab = new SettingsTab("Basic"), hotkeyTab = new SettingsTab("Hotkeys"), clipboardTab = new SettingsTab("Clipboard"), structuresTab = new SettingsTab("Locations");
+        SettingsTab[] tabs = {basicTab, hotkeyTab, clipboardTab, structuresTab};
+        for (SettingsTab tab : tabs) tabBar.add(tab);
+        String[] cardNames = {"basic", "hotkeys", "clipboard", "structures"};
+        for (int i = 0; i < tabs.length; i++) {
+            final int index = i;
+            tabs[i].addActionListener(e -> {
+                for (int j = 0; j < tabs.length; j++) tabs[j].setActive(j == index);
+                ((CardLayout) cards.getLayout()).show(cards, cardNames[index]);
+            });
+        }
+        basicTab.setActive(true);
         content.add(tabBar, BorderLayout.NORTH); content.add(cards, BorderLayout.CENTER);
         JPanel basic = new JPanel(); basic.setBackground(ROW); basic.setBorder(BorderFactory.createEmptyBorder(15, 18, 15, 18)); basic.setLayout(new BoxLayout(basic, BoxLayout.Y_AXIS));
         basic.add(label("Window size", 16));

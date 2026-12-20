@@ -1,3 +1,7 @@
+/*
+ * Copyright (C) 2026 2Mx
+ * SPDX-License-Identifier: GPL-3.0-only
+ */
 /** Window sizing calculations independent of a particular display. */
 public final class WindowSizing {
     public static final int MIN_HEIGHT = 120;

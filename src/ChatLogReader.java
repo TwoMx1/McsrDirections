@@ -1,3 +1,7 @@
+/*
+ * Copyright (C) 2026 2Mx
+ * SPDX-License-Identifier: GPL-3.0-only
+ */
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;

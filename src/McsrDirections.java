@@ -1,3 +1,7 @@
+/*
+ * Copyright (C) 2026 2Mx
+ * SPDX-License-Identifier: GPL-3.0-only
+ */
 import java.awt.*;
 import java.awt.datatransfer.DataFlavor;
 import java.awt.event.KeyEvent;
@@ -28,7 +32,7 @@ public class McsrDirections {
     private static final Pattern TELEPORT = Pattern.compile("(?:^|\\s)tp\\s+@s\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)(?:\\s|$)");
     private static final Pattern DIMENSION = Pattern.compile("\\bin\\s+([a-z0-9_:.-]+)\\s+run\\s+tp\\b");
     private static final Color BG = new Color(0x2d3138), ROW = new Color(0x292b43), WHITE = new Color(0xeeeeef), RED = new Color(0xdc7477), GREEN = new Color(0x00ce29);
-    private final JFrame frame = new JFrame("MCSR Directions v1.0.0");
+    private final JFrame frame = new JFrame("MCSR Directions v1.0.1");
     private final JTextField targetX = new JTextField(7), targetZ = new JTextField(7);
     private final JComboBox<String> targetDimension = new JComboBox<>(new String[]{"Overworld", "Nether"});
     private final JLabel position = label("Waiting for a Minecraft F3+C snapshot", 13), status = label("Enter target coordinates, then press F3+C in Minecraft.", 13);
@@ -556,7 +560,7 @@ public class McsrDirections {
         JPanel root = new JPanel(new BorderLayout()); root.setBackground(ROW);
         JPanel titleBar = new JPanel(new BorderLayout()); mainTitleBar = titleBar; titleBar.setBackground(new Color(0x1b1b28));
         JLabel title = label("MCSR Directions", 19); title.setBorder(BorderFactory.createEmptyBorder(0, 9, 0, 0));
-        JLabel version = label(" v1.0.0", 12); version.setForeground(new Color(0x9294a1));
+        JLabel version = label(" v1.0.1", 12); version.setForeground(new Color(0x9294a1));
         JLabel credit = label("  by 2Mx", 12); credit.setForeground(new Color(0xffd700));
         FlowLayout titleLayout = new FlowLayout(FlowLayout.LEFT, 0, 0); titleLayout.setAlignOnBaseline(true);
         JPanel titleText = new JPanel(titleLayout); titleText.setOpaque(false); titleText.add(title); titleText.add(version); titleText.add(credit);

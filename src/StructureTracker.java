@@ -1,3 +1,7 @@
+/*
+ * Copyright (C) 2026 2Mx
+ * SPDX-License-Identifier: GPL-3.0-only
+ */
 /** Tracks the newest structure announcement until a coordinate message arrives or two seconds elapse. */
 public final class StructureTracker {
     public enum Type { LAVA, BASTION, FORTRESS }

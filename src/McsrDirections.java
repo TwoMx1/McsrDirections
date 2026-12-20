@@ -28,7 +28,7 @@ public class McsrDirections {
     private static final Pattern TELEPORT = Pattern.compile("(?:^|\\s)tp\\s+@s\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)(?:\\s|$)");
     private static final Pattern DIMENSION = Pattern.compile("\\bin\\s+([a-z0-9_:.-]+)\\s+run\\s+tp\\b");
     private static final Color BG = new Color(0x2d3138), ROW = new Color(0x292b43), WHITE = new Color(0xeeeeef), RED = new Color(0xdc7477), GREEN = new Color(0x00ce29);
-    private final JFrame frame = new JFrame("MCSR Directions v0.8.1");
+    private final JFrame frame = new JFrame("MCSR Directions v0.9.0");
     private final JTextField targetX = new JTextField(7), targetZ = new JTextField(7);
     private final JComboBox<String> targetDimension = new JComboBox<>(new String[]{"Overworld", "Nether"});
     private final JLabel position = label("Waiting for a Minecraft F3+C snapshot", 13), status = label("Enter target coordinates, then press F3+C in Minecraft.", 13);
@@ -190,13 +190,22 @@ public class McsrDirections {
     }
     private void updatePlayerRows() {
         boolean playerTargetNether = targetDimension.getSelectedIndex() == 1;
-        for (PlayerRow row : playerRows.values()) renderTarget(row, playerTargetNether);
-        for (StructureLocation structure : structureRows.values()) renderTarget(structure.row(), structure.nether());
+        for (PlayerRow row : playerRows.values()) renderTarget(row, playerTargetNether, false);
+        for (Map.Entry<StructureTracker.Type, StructureLocation> entry : structureRows.entrySet()) {
+            boolean netherOnly = structureIsNetherOnly(entry.getKey());
+            renderTarget(entry.getValue().row(), netherOnly, netherOnly);
+        }
     }
-    private void renderTarget(PlayerRow row, boolean netherTarget) {
+    static boolean structureIsNetherOnly(StructureTracker.Type type) {
+        return type == StructureTracker.Type.BASTION || type == StructureTracker.Type.FORTRESS;
+    }
+    static boolean canNavigate(boolean netherOnly, Snapshot player) {
+        return player != null && (player.dimension.equals("minecraft:the_nether") || (!netherOnly && player.dimension.equals("minecraft:overworld")));
+    }
+    private void renderTarget(PlayerRow row, boolean netherTarget, boolean netherOnly) {
         double ox = netherTarget ? row.x * 8 : row.x, oz = netherTarget ? row.z * 8 : row.z;
-        row.location.setText(coordinates(ox, oz)); row.nether.setText(coordinates(ox / 8, oz / 8));
-        if (current == null || (!current.dimension.equals("minecraft:overworld") && !current.dimension.equals("minecraft:the_nether"))) {
+        row.location.setText(netherOnly ? "—" : coordinates(ox, oz)); row.nether.setText(coordinates(ox / 8, oz / 8));
+        if (!canNavigate(netherOnly, current)) {
             row.distance.setText("—"); row.angle.setText("—"); return;
         }
         Guidance g = guidance(row.x, row.z, netherTarget, current);
@@ -241,7 +250,7 @@ public class McsrDirections {
             try {
                 double x = Double.parseDouble(fields[0]), z = Double.parseDouble(fields[1]);
                 if (Double.isFinite(x) && Double.isFinite(z) && Math.abs(x) <= 30000000 && Math.abs(z) <= 30000000)
-                    structureRows.put(type, new StructureLocation(new PlayerRow(structureName(type), x, z), Boolean.parseBoolean(fields[2])));
+                    structureRows.put(type, new StructureLocation(new PlayerRow(structureName(type), x, z), structureIsNetherOnly(type)));
             } catch (NumberFormatException ignored) { }
         }
     }
@@ -252,7 +261,7 @@ public class McsrDirections {
     }
     private void captureStructure(StructureTracker.Type type, ChatLogReader.Coordinates value) {
         boolean isNew = !structureRows.containsKey(type);
-        structureRows.put(type, new StructureLocation(new PlayerRow(structureName(type), value.x(), value.z()), targetDimension.getSelectedIndex() == 1));
+        structureRows.put(type, new StructureLocation(new PlayerRow(structureName(type), value.x(), value.z()), structureIsNetherOnly(type)));
         saveStructure(type); rebuildPlayerRows(); if (isNew) applyAppearance();
     }
     private void savePlayers() {
@@ -472,7 +481,7 @@ public class McsrDirections {
         JPanel root = new JPanel(new BorderLayout()); root.setBackground(ROW);
         JPanel titleBar = new JPanel(new BorderLayout()); titleBar.setBackground(new Color(0x1b1b28));
         JLabel title = label("MCSR Directions", 19); title.setBorder(BorderFactory.createEmptyBorder(0, 9, 0, 0));
-        JLabel version = label(" v0.8.1", 12); version.setForeground(new Color(0x9294a1));
+        JLabel version = label(" v0.9.0", 12); version.setForeground(new Color(0x9294a1));
         JPanel titleText = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0)); titleText.setOpaque(false); titleText.add(title); titleText.add(version);
         titleBar.add(titleText, BorderLayout.WEST);
         JPanel controls = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0)); controls.setOpaque(false);

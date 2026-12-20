@@ -27,7 +27,7 @@ public class McsrDirections {
     private static final Pattern TELEPORT = Pattern.compile("(?:^|\\s)tp\\s+@s\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)(?:\\s|$)");
     private static final Pattern DIMENSION = Pattern.compile("\\bin\\s+([a-z0-9_:.-]+)\\s+run\\s+tp\\b");
     private static final Color BG = new Color(0x2d3138), ROW = new Color(0x292b43), WHITE = new Color(0xeeeeef), RED = new Color(0xdc7477), GREEN = new Color(0x00ce29);
-    private final JFrame frame = new JFrame("MCSR Directions v0.7.0");
+    private final JFrame frame = new JFrame("MCSR Directions v0.7.1");
     private final JTextField targetX = new JTextField(7), targetZ = new JTextField(7);
     private final JComboBox<String> targetDimension = new JComboBox<>(new String[]{"Overworld", "Nether"});
     private final JLabel position = label("Waiting for a Minecraft F3+C snapshot", 13), status = label("Enter target coordinates, then press F3+C in Minecraft.", 13);
@@ -53,6 +53,7 @@ public class McsrDirections {
     private final JLabel dimensionIcon = new JLabel();
     private final JLabel manualName = cell();
     private JPanel debugDetails;
+    private JPanel debugControls;
     private JPanel resultsTable;
     private JScrollPane resultsScroll;
     private final Map<String, PlayerRow> playerRows = new LinkedHashMap<>(8, 0.75f, true);
@@ -393,7 +394,7 @@ public class McsrDirections {
         JPanel root = new JPanel(new BorderLayout()); root.setBackground(ROW);
         JPanel titleBar = new JPanel(new BorderLayout()); titleBar.setBackground(new Color(0x1b1b28));
         JLabel title = label("MCSR Directions", 19); title.setBorder(BorderFactory.createEmptyBorder(0, 9, 0, 0));
-        JLabel version = label(" v0.7.0", 12); version.setForeground(new Color(0x9294a1));
+        JLabel version = label(" v0.7.1", 12); version.setForeground(new Color(0x9294a1));
         JPanel titleText = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0)); titleText.setOpaque(false); titleText.add(title); titleText.add(version);
         titleBar.add(titleText, BorderLayout.WEST);
         JPanel controls = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0)); controls.setOpaque(false);
@@ -416,7 +417,7 @@ public class McsrDirections {
         targetDimension.setBackground(new Color(0x202130)); targetDimension.setForeground(WHITE);
         input.add(label("Manual target", 15)); input.add(label("X", 15)); input.add(targetX); input.add(label("Z", 15)); input.add(targetZ);
         input.setMaximumSize(new Dimension(Integer.MAX_VALUE, input.getPreferredSize().height)); panel.add(input);
-        JPanel logPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 2)); logPanel.setBackground(ROW); logPanel.setAlignmentX(Component.LEFT_ALIGNMENT);
+        JPanel logPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 2)); debugControls = logPanel; logPanel.setVisible(showDebug); logPanel.setBackground(ROW); logPanel.setAlignmentX(Component.LEFT_ALIGNMENT);
         JButton detect = actionButton("Detect Prism"); detect.addActionListener(e -> detectPrismLog());
         JButton paste = actionButton("Read clipboard"); paste.addActionListener(e -> readClipboard(true));
         JButton reset = actionButton("Reset"); reset.addActionListener(e -> reset());
@@ -435,7 +436,7 @@ public class McsrDirections {
                 Rectangle screen = frame.getGraphicsConfiguration().getBounds();
                 customWidth = Math.max(760, Math.min(original.width + now.x - start.x, Math.max(760, screen.width)));
                 int extraHeight = extraResultRows() * 40;
-                int minimumBase = showDebug ? 270 : 210;
+                int minimumBase = minimumContentHeight();
                 int desired = Math.max(minimumBase + extraHeight, Math.min(original.height + now.y - start.y, Math.max(minimumBase + extraHeight, screen.height)));
                 customHeight = Math.max(minimumBase, desired - extraHeight);
                 windowSize = "Custom"; frame.setSize(customWidth, Math.min(desired, screen.height));
@@ -446,7 +447,7 @@ public class McsrDirections {
         grip.addMouseListener(resize); grip.addMouseMotionListener(resize); footer.add(grip, BorderLayout.EAST); footer.setPreferredSize(new Dimension(20, 15)); root.add(footer, BorderLayout.SOUTH);
         DocumentListener listener = new DocumentListener() { public void insertUpdate(DocumentEvent e) { saveTarget(); update(); } public void removeUpdate(DocumentEvent e) { saveTarget(); update(); } public void changedUpdate(DocumentEvent e) { saveTarget(); update(); } };
         targetX.getDocument().addDocumentListener(listener); targetZ.getDocument().addDocumentListener(listener); targetDimension.addActionListener(e -> { saveTarget(); updateDimensionIcon(); update(); });
-        root.add(panel, BorderLayout.CENTER); frame.setContentPane(root); frame.setMinimumSize(new Dimension(760, 210));
+        root.add(panel, BorderLayout.CENTER); frame.setContentPane(root); frame.setMinimumSize(new Dimension(760, 170));
         applyAppearance(); restoreWindowPosition(); frame.setVisible(true);
         Timer savePosition = new Timer(400, e -> saveWindowPosition()); savePosition.setRepeats(false);
         frame.addComponentListener(new ComponentAdapter() { public void componentMoved(ComponentEvent e) { if (frame.isShowing()) savePosition.restart(); } });
@@ -484,26 +485,27 @@ public class McsrDirections {
         preferences.put("windowSize", windowSize); preferences.putInt("customWidth", customWidth); preferences.putInt("customHeight", customHeight);
         applyAppearance(); frame.setLocationRelativeTo(null);
     }
+    private int minimumContentHeight() { return showDebug ? 270 : manualEnabled ? 210 : 170; }
     private void applyAppearance() {
         frame.setAlwaysOnTop(alwaysOnTop);
         try { frame.setOpacity(translucent ? 0.88f : 1f); }
         catch (UnsupportedOperationException | IllegalComponentStateException ex) { translucent = false; status.setText("Window translucency is not supported on this display."); }
         switch (windowSize) {
-            case "Small" -> frame.setSize(760, showDebug ? 270 : 210);
-            case "Large" -> frame.setSize(1100, showDebug ? 300 : 240);
+            case "Small" -> frame.setSize(760, minimumContentHeight());
+            case "Large" -> frame.setSize(1100, minimumContentHeight() + 30);
             case "Custom" -> {
                 Rectangle screen = frame.getGraphicsConfiguration().getBounds();
                 customWidth = Math.max(760, Math.min(customWidth, Math.max(760, screen.width)));
-                customHeight = Math.max(showDebug ? 270 : 210, Math.min(customHeight, Math.max(showDebug ? 270 : 210, screen.height)));
+                customHeight = Math.max(minimumContentHeight(), Math.min(customHeight, Math.max(minimumContentHeight(), screen.height)));
                 frame.setSize(customWidth, customHeight);
             }
-            default -> frame.setSize(930, showDebug ? 270 : 210);
+            default -> frame.setSize(930, minimumContentHeight());
         }
         if (extraResultRows() > 0) {
             Rectangle screen = frame.getGraphicsConfiguration().getBounds();
             Insets insets = Toolkit.getDefaultToolkit().getScreenInsets(frame.getGraphicsConfiguration());
             int top = screen.y + insets.top, bottom = screen.y + screen.height - insets.bottom;
-            int usableHeight = Math.max(210, bottom - top);
+            int usableHeight = Math.max(minimumContentHeight(), bottom - top);
             frame.setSize(frame.getWidth(), Math.min(usableHeight, frame.getHeight() + extraResultRows() * 40));
             if (frame.isShowing() && (long) frame.getY() + frame.getHeight() > bottom)
                 frame.setLocation(frame.getX(), Math.max(top, bottom - frame.getHeight()));
@@ -575,7 +577,7 @@ public class McsrDirections {
         for (JCheckBox box : new JCheckBox[]{top, transparent, debug, automatic, manual}) { box.setForeground(WHITE); box.setBackground(ROW); box.setFocusPainted(false); box.setIcon(new CheckIcon(false)); box.setSelectedIcon(new CheckIcon(true)); box.setIconTextGap(8); }
         top.addActionListener(e -> { alwaysOnTop = top.isSelected(); preferences.putBoolean("alwaysOnTop", alwaysOnTop); applyAppearance(); });
         transparent.addActionListener(e -> { translucent = transparent.isSelected(); applyAppearance(); transparent.setSelected(translucent); preferences.putBoolean("translucent", translucent); });
-        debug.addActionListener(e -> { showDebug = debug.isSelected(); preferences.putBoolean("showDebug", showDebug); debugDetails.setVisible(showDebug); applyAppearance(); frame.revalidate(); frame.repaint(); });
+        debug.addActionListener(e -> { showDebug = debug.isSelected(); preferences.putBoolean("showDebug", showDebug); debugDetails.setVisible(showDebug); debugControls.setVisible(showDebug); applyAppearance(); frame.revalidate(); frame.repaint(); });
         automatic.addActionListener(e -> { autoDimension = automatic.isSelected(); preferences.putBoolean("autoDimension", autoDimension); if (autoDimension) { applySnapshotDimension(current); updateDimensionIcon(); update(); } });
         manual.addActionListener(e -> { manualEnabled = manual.isSelected(); preferences.putBoolean("manualEnabled", manualEnabled); manualInput.setVisible(manualEnabled); rebuildPlayerRows(); applyAppearance(); frame.revalidate(); frame.repaint(); });
         basic.add(top); basic.add(transparent); basic.add(debug); basic.add(automatic); basic.add(manual); cards.add(basic, "basic");

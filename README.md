@@ -4,7 +4,7 @@ A standalone Minecraft Java Edition travel helper. Enter a target X/Z and briefl
 
 ## Run
 
-Install Java 17 or newer and open `release/McsrDirections-0.6.1.jar`, or run `java -jar release/McsrDirections-0.6.1.jar`. Older builds are in `release/older versions`.
+Install Java 17 or newer and open `release/McsrDirections-0.7.0.jar`, or run `java -jar release/McsrDirections-0.7.0.jar`. Older builds are in `release/older versions`.
 
 1. Select the target dimension (Nether is the default) and enter X and Z.
 2. Briefly press F3+C in Minecraft. Do not hold it: holding the keys can trigger Minecraft's debug crash.
@@ -26,4 +26,4 @@ In Settings > Clipboard, choose between polling every 100 ms (the default) and W
 
 Click **Detect Prism**, then choose the instance whose Minecraft log should be followed. If Prism is installed in a non-standard location, choose Browse and select its `minecraft/logs/latest.log` file. The app reads new client `[CHAT] <player> x... y... z...` lines only; existing chat history is not replayed. Each player gets a row and new coordinates replace their previous ones. The window grows as rows are added, including with a custom window size; it scrolls if there is not enough screen space. At most six players are kept; a seventh replaces the player whose coordinates were updated least recently.
 
-The Target dimension selector applies to all manual and chat coordinates. The log does not identify their dimension, so select the dimension the coordinates refer to. Player rows and the selected log are remembered across launches; Reset clears all rows and the manual target. The input field remains available for a separate manual target. Only chat messages that appear in the client log can be detected.
+The Target dimension selector applies to all manual and chat coordinates. By default, each F3+C snapshot selects the player’s current Overworld or Nether dimension. Turn off “Use correct type (automatic dimension)” in Settings to choose manually. Chat logs do not identify the dimension of coordinates, so check that the selected dimension matches the target coordinates. Player rows and the selected log are remembered across launches; Reset clears all rows and the manual target. The separate manual target is hidden by default; enable “Show manual target input” in Settings to use it. Hiding it preserves the saved manual coordinates. Only chat messages that appear in the client log can be detected.

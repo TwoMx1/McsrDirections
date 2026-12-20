@@ -1,10 +1,10 @@
-param([ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version = '0.6.1')
+param([ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version = '0.7.0')
 $ErrorActionPreference = 'Stop'
 New-Item -ItemType Directory -Force -Path build/classes, 'release/older versions' | Out-Null
 javac --release 17 -encoding UTF-8 -d build/classes src/*.java
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 $staged = Join-Path (Resolve-Path build).Path "McsrDirections-$Version.jar"
-jar --create --file $staged --main-class McsrDirections -C build/classes .
+jar --create --file $staged --main-class McsrDirections -C build/classes . -C src/resources .
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 $destination = "release/McsrDirections-$Version.jar"
 Get-ChildItem -LiteralPath release -Filter 'McsrDirections-*.jar' -File | Where-Object { $_.Name -ne "McsrDirections-$Version.jar" } | ForEach-Object {

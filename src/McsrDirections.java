@@ -1,6 +1,9 @@
 import java.awt.*;
 import java.awt.datatransfer.DataFlavor;
 import java.awt.event.KeyEvent;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
+import java.awt.event.WindowEvent;
 import java.util.prefs.Preferences;
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
@@ -16,7 +19,7 @@ public class McsrDirections {
     private static final Pattern TELEPORT = Pattern.compile("(?:^|\\s)tp\\s+@s\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)(?:\\s|$)");
     private static final Pattern DIMENSION = Pattern.compile("\\bin\\s+([a-z0-9_:.-]+)\\s+run\\s+tp\\b");
     private static final Color BG = new Color(0x2d3138), ROW = new Color(0x292b43), WHITE = new Color(0xeeeeef), RED = new Color(0xdc7477), GREEN = new Color(0x00ce29);
-    private final JFrame frame = new JFrame("MCSR Directions v0.1.0");
+    private final JFrame frame = new JFrame("MCSR Directions v0.1.1");
     private final JTextField targetX = new JTextField(7), targetZ = new JTextField(7);
     private final JComboBox<String> targetDimension = new JComboBox<>(new String[]{"Overworld", "Nether"});
     private final JLabel position = label("Waiting for a Minecraft F3+C snapshot", 13), status = label("Enter target coordinates, then press F3+C in Minecraft.", 13);
@@ -32,6 +35,7 @@ public class McsrDirections {
     private boolean alwaysOnTop = preferences.getBoolean("alwaysOnTop", false);
     private boolean translucent = preferences.getBoolean("translucent", false);
     private boolean toggleOk, resetOk;
+    private Point dragOffset;
 
     record Snapshot(double x, double y, double z, double yaw, double pitch, String dimension) {}
     record Guidance(double overworldX, double overworldZ, double netherX, double netherZ, double distance, double yaw, double turn) {}
@@ -109,22 +113,86 @@ public class McsrDirections {
             } else if (manual) status.setText("Clipboard does not contain a valid F3+C teleport command.");
         } catch (Exception ex) { if (manual) status.setText("Clipboard unavailable. Try again."); }
     }
+    private JButton titleButton(String text, String tooltip) {
+        JButton button = new JButton() {
+            protected void paintComponent(Graphics graphics) {
+                super.paintComponent(graphics);
+                Graphics2D g = (Graphics2D) graphics.create();
+                g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                g.setColor(WHITE); g.setStroke(new BasicStroke(1.7f));
+                int x = getWidth() / 2, y = getHeight() / 2;
+                if (tooltip.equals("Minimize")) g.drawLine(x - 7, y + 3, x + 7, y + 3);
+                else if (tooltip.equals("Close")) { g.drawLine(x - 6, y - 6, x + 6, y + 6); g.drawLine(x + 6, y - 6, x - 6, y + 6); }
+                else {
+                    g.drawOval(x - 5, y - 5, 10, 10);
+                    for (int i = 0; i < 8; i++) {
+                        double angle = i * Math.PI / 4;
+                        g.drawLine(x + (int)(6 * Math.cos(angle)), y + (int)(6 * Math.sin(angle)), x + (int)(9 * Math.cos(angle)), y + (int)(9 * Math.sin(angle)));
+                    }
+                }
+                g.dispose();
+            }
+        };
+        button.setToolTipText(tooltip); button.getAccessibleContext().setAccessibleName(tooltip);
+        button.setForeground(WHITE); button.setBackground(new Color(0x1b1b28));
+        button.setFocusPainted(false); button.setBorderPainted(false);
+        button.setContentAreaFilled(false); button.setOpaque(false);
+        button.setPreferredSize(new Dimension(42, 34));
+        return button;
+    }
+    private JButton actionButton(String text) {
+        JButton button = new JButton(text); button.setForeground(WHITE); button.setBackground(new Color(0x383c46));
+        button.setFocusPainted(false); button.setBorder(BorderFactory.createEmptyBorder(5, 10, 5, 10));
+        return button;
+    }
+    private void installWindowDragging(JComponent component) {
+        MouseAdapter drag = new MouseAdapter() {
+            public void mousePressed(MouseEvent e) { if (SwingUtilities.isLeftMouseButton(e)) dragOffset = e.getPoint(); }
+            public void mouseReleased(MouseEvent e) { dragOffset = null; }
+            public void mouseDragged(MouseEvent e) {
+                if (dragOffset != null) {
+                    Point screen = e.getLocationOnScreen(); frame.setLocation(screen.x - dragOffset.x, screen.y - dragOffset.y);
+                }
+            }
+        };
+        component.addMouseListener(drag); component.addMouseMotionListener(drag);
+    }
     private void show() {
+        frame.setUndecorated(true);
         frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
         targetDimension.setSelectedIndex(1);
-        JPanel panel = new JPanel(); panel.setBackground(BG); panel.setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12)); panel.setLayout(new BoxLayout(panel, BoxLayout.Y_AXIS));
-        JPanel input = new JPanel(new FlowLayout(FlowLayout.LEFT, 7, 0)); input.setBackground(BG);
+        JPanel root = new JPanel(new BorderLayout()); root.setBackground(ROW);
+        JPanel titleBar = new JPanel(new BorderLayout()); titleBar.setBackground(new Color(0x1b1b28));
+        JLabel title = label("MCSR Directions", 19); title.setBorder(BorderFactory.createEmptyBorder(0, 9, 0, 0));
+        JLabel version = label(" v0.1.1", 12); version.setForeground(new Color(0x9294a1));
+        JPanel titleText = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0)); titleText.setOpaque(false); titleText.add(title); titleText.add(version);
+        titleBar.add(titleText, BorderLayout.WEST);
+        JPanel controls = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0)); controls.setOpaque(false);
+        JButton settings = titleButton("⚙", "Settings"), minimize = titleButton("−", "Minimize"), close = titleButton("×", "Close");
+        settings.addActionListener(e -> showSettings()); minimize.addActionListener(e -> frame.setState(Frame.ICONIFIED));
+        close.addActionListener(e -> frame.dispatchEvent(new WindowEvent(frame, WindowEvent.WINDOW_CLOSING)));
+        controls.add(settings); controls.add(minimize); controls.add(close); titleBar.add(controls, BorderLayout.EAST);
+        installWindowDragging(titleBar); installWindowDragging(titleText); installWindowDragging(title); installWindowDragging(version);
+        root.add(titleBar, BorderLayout.NORTH);
+        JPanel panel = new JPanel(); panel.setBackground(ROW); panel.setLayout(new BoxLayout(panel, BoxLayout.Y_AXIS));
+        JPanel table = new JPanel(new GridLayout(2, 4, 0, 0)); table.setBackground(BG);
+        for (String heading : new String[]{"Location", "Dist.", "Nether", "Angle"}) { JLabel h = label(heading, 24); h.setOpaque(true); h.setBackground(BG); h.setHorizontalAlignment(SwingConstants.CENTER); h.setBorder(BorderFactory.createEmptyBorder(4, 0, 4, 0)); table.add(h); }
+        for (JLabel c : new JLabel[]{location, distance, nether, angle}) { c.setOpaque(true); c.setBackground(ROW); c.setBorder(BorderFactory.createEmptyBorder(5, 3, 5, 3)); table.add(c); }
+        table.setAlignmentX(Component.LEFT_ALIGNMENT); panel.add(table);
+        JPanel input = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 8)); input.setBackground(BG); input.setAlignmentX(Component.LEFT_ALIGNMENT);
+        targetX.setBackground(new Color(0x202130)); targetX.setForeground(WHITE); targetX.setCaretColor(WHITE);
+        targetZ.setBackground(new Color(0x202130)); targetZ.setForeground(WHITE); targetZ.setCaretColor(WHITE);
+        targetDimension.setBackground(new Color(0x202130)); targetDimension.setForeground(WHITE);
         input.add(label("Target", 15)); input.add(targetDimension); input.add(label("X", 15)); input.add(targetX); input.add(label("Z", 15)); input.add(targetZ);
-        JButton paste = new JButton("Read clipboard"); input.add(paste); paste.addActionListener(e -> readClipboard(true));
-        JButton reset = new JButton("Reset"); input.add(reset); reset.addActionListener(e -> reset());
-        JButton settings = new JButton("⚙"); settings.setToolTipText("Settings"); input.add(settings); settings.addActionListener(e -> showSettings());
+        JButton paste = actionButton("Read clipboard"); input.add(paste); paste.addActionListener(e -> readClipboard(true));
+        JButton reset = actionButton("Reset"); input.add(reset); reset.addActionListener(e -> reset());
+        panel.add(input);
+        JPanel details = new JPanel(); details.setBackground(ROW); details.setBorder(BorderFactory.createEmptyBorder(7, 10, 8, 10)); details.setLayout(new BoxLayout(details, BoxLayout.Y_AXIS)); details.setAlignmentX(Component.LEFT_ALIGNMENT);
+        details.add(position); details.add(Box.createVerticalStrut(3)); details.add(status); details.add(Box.createVerticalStrut(3)); details.add(hotkeyStatus); panel.add(details);
         DocumentListener listener = new DocumentListener() { public void insertUpdate(DocumentEvent e) { update(); } public void removeUpdate(DocumentEvent e) { update(); } public void changedUpdate(DocumentEvent e) { update(); } };
         targetX.getDocument().addDocumentListener(listener); targetZ.getDocument().addDocumentListener(listener); targetDimension.addActionListener(e -> update());
-        JPanel table = new JPanel(new GridLayout(2, 4, 0, 0)); table.setBackground(BG);
-        for (String title : new String[]{"Location", "Dist.", "Nether", "Angle"}) { JLabel h = label(title, 24); h.setHorizontalAlignment(SwingConstants.CENTER); table.add(h); }
-        for (JLabel c : new JLabel[]{location, distance, nether, angle}) { c.setOpaque(true); c.setBackground(ROW); c.setBorder(BorderFactory.createEmptyBorder(5, 5, 5, 5)); table.add(c); }
-        panel.add(input); panel.add(Box.createVerticalStrut(12)); panel.add(table); panel.add(Box.createVerticalStrut(10)); panel.add(position); panel.add(Box.createVerticalStrut(5)); panel.add(status); panel.add(Box.createVerticalStrut(5)); panel.add(hotkeyStatus);
-        frame.setContentPane(panel); frame.setMinimumSize(new Dimension(760, 255)); applyAppearance(); frame.setLocationRelativeTo(null); frame.setVisible(true);
+        root.add(panel, BorderLayout.CENTER); frame.setContentPane(root); frame.setMinimumSize(new Dimension(760, 255));
+        applyAppearance(); frame.setLocationRelativeTo(null); frame.setVisible(true);
         new Timer(500, e -> readClipboard(false)).start();
         startHotkeys();
         Runtime.getRuntime().addShutdownHook(new Thread(() -> { if (hotkeys != null) hotkeys.close(); }));

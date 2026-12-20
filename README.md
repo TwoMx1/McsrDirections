@@ -4,7 +4,7 @@ A standalone Minecraft Java Edition travel helper. Enter a target X/Z and briefl
 
 ## Run
 
-Install Java 17 or newer and open `release/McsrDirections-0.8.0.jar`, or run `java -jar release/McsrDirections-0.8.0.jar`. Older builds are in `release/older versions`.
+Install Java 17 or newer and open `release/McsrDirections-0.8.1.jar`, or run `java -jar release/McsrDirections-0.8.1.jar`. Older builds are in `release/older versions`.
 
 1. Select the target dimension (Nether is the default) and enter X and Z.
 2. Briefly press F3+C in Minecraft. Do not hold it: holding the keys can trigger Minecraft's debug crash.
@@ -32,4 +32,4 @@ The Target dimension selector applies to all manual and chat coordinates. By def
 
 Settings > Locations has a separate toggle for each type, enabled by default. When an enabled type is announced in client chat (for example `Lava North West (-x -z)`), the next coordinate message from any player within two seconds is saved in that type’s row instead of a player row. A new announcement replaces any pending one. If the two seconds expire, coordinates update the player row normally. Disabled announcements cancel an earlier pending announcement but do not capture a location.
 
-Each type keeps one location, saved across restarts. It uses the target dimension selected when the coordinates arrive, so choose the correct dimension for the sender. Hiding a type retains its saved location; Reset clears all saved locations and pending announcements. The supplied direction text is not displayed.
+Each type is shown with its icon and keeps one location, saved across restarts. It uses the target dimension selected when the coordinates arrive, so choose the correct dimension for the sender. Hiding a type retains its saved location; Reset clears all saved locations and pending announcements. The supplied direction text is not displayed.

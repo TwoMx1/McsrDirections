@@ -28,7 +28,7 @@ public class McsrDirections {
     private static final Pattern TELEPORT = Pattern.compile("(?:^|\\s)tp\\s+@s\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)(?:\\s|$)");
     private static final Pattern DIMENSION = Pattern.compile("\\bin\\s+([a-z0-9_:.-]+)\\s+run\\s+tp\\b");
     private static final Color BG = new Color(0x2d3138), ROW = new Color(0x292b43), WHITE = new Color(0xeeeeef), RED = new Color(0xdc7477), GREEN = new Color(0x00ce29);
-    private final JFrame frame = new JFrame("MCSR Directions v0.8.0");
+    private final JFrame frame = new JFrame("MCSR Directions v0.8.1");
     private final JTextField targetX = new JTextField(7), targetZ = new JTextField(7);
     private final JComboBox<String> targetDimension = new JComboBox<>(new String[]{"Overworld", "Nether"});
     private final JLabel position = label("Waiting for a Minecraft F3+C snapshot", 13), status = label("Enter target coordinates, then press F3+C in Minecraft.", 13);
@@ -211,6 +211,23 @@ public class McsrDirections {
         String name = type.name().toLowerCase(Locale.ROOT);
         return Character.toUpperCase(name.charAt(0)) + name.substring(1);
     }
+    private static void setStructureIcon(StructureTracker.Type type, JLabel label, int size) {
+        String name = structureName(type);
+        java.net.URL resource = McsrDirections.class.getResource("/icons/" + type.name().toLowerCase(Locale.ROOT) + ".png");
+        if (resource != null) {
+            Image image = new ImageIcon(resource).getImage().getScaledInstance(size, size, Image.SCALE_SMOOTH);
+            label.setIcon(new ImageIcon(image)); label.setText("");
+        } else { label.setIcon(null); label.setText(name); }
+        label.setToolTipText(name); label.getAccessibleContext().setAccessibleName(name);
+    }
+    private void setApplicationIcon() {
+        java.net.URL resource = McsrDirections.class.getResource("/icons/app.png");
+        if (resource == null) return;
+        Image source = new ImageIcon(resource).getImage();
+        java.util.List<Image> sizes = new java.util.ArrayList<>();
+        for (int size : new int[]{16, 24, 32, 48, 64}) sizes.add(source.getScaledInstance(size, size, Image.SCALE_SMOOTH));
+        frame.setIconImages(sizes);
+    }
     private void saveStructure(StructureTracker.Type type) {
         StructureLocation location = structureRows.get(type);
         String key = "structure_" + type.name();
@@ -302,6 +319,7 @@ public class McsrDirections {
             StructureLocation structure = structureRows.get(type);
             if (structure == null || !structureEnabled(type)) continue;
             PlayerRow row = structure.row();
+            setStructureIcon(type, row.name, fontSize + 7);
             for (JLabel c : new JLabel[]{row.name, row.location, row.distance, row.nether, row.angle}) {
                 c.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, fontSize)); c.setOpaque(true); c.setBackground(ROW); c.setBorder(BorderFactory.createEmptyBorder(5, 3, 5, 3)); addTableCell(resultsTable, c);
             }
@@ -435,6 +453,7 @@ public class McsrDirections {
     }
     private void show() {
         frame.setUndecorated(true);
+        setApplicationIcon();
         frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
         // Reset the potentially oversized saved dimensions once when upgrading.
         if (!preferences.getBoolean("stableWindowScale021", false)) {
@@ -453,7 +472,7 @@ public class McsrDirections {
         JPanel root = new JPanel(new BorderLayout()); root.setBackground(ROW);
         JPanel titleBar = new JPanel(new BorderLayout()); titleBar.setBackground(new Color(0x1b1b28));
         JLabel title = label("MCSR Directions", 19); title.setBorder(BorderFactory.createEmptyBorder(0, 9, 0, 0));
-        JLabel version = label(" v0.8.0", 12); version.setForeground(new Color(0x9294a1));
+        JLabel version = label(" v0.8.1", 12); version.setForeground(new Color(0x9294a1));
         JPanel titleText = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0)); titleText.setOpaque(false); titleText.add(title); titleText.add(version);
         titleBar.add(titleText, BorderLayout.WEST);
         JPanel controls = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0)); controls.setOpaque(false);

@@ -4,15 +4,15 @@ A standalone Minecraft Java Edition travel helper. Enter a target X/Z and briefl
 
 ## Run
 
-Install Java 17 or newer and open `release/McsrDirections-0.1.1.jar`, or run `java -jar release/McsrDirections-0.1.1.jar`. Older builds are in `release/older versions`.
+Install Java 17 or newer and open `release/McsrDirections-0.2.0.jar`, or run `java -jar release/McsrDirections-0.2.0.jar`. Older builds are in `release/older versions`.
 
 1. Select the target dimension (Nether is the default) and enter X and Z.
 2. Briefly press F3+C in Minecraft. Do not hold it: holding the keys can trigger Minecraft's debug crash.
 3. Press F3+C again after moving or turning. Location shows the Overworld target and Nether shows the equivalent; distance is measured in your current dimension.
 
-Drag the title bar to move the borderless window. The gear opens settings. The Basic tab has window size, always-on-top, and translucency. The Hotkeys tab lets you click a shortcut and press a replacement. Defaults are Ctrl + Numpad 9 to toggle the target dimension and Ctrl + R to clear the target and current snapshot. Settings persist between launches. Hotkeys work globally on Windows and require Windows PowerShell; if registration fails, choose another shortcut or use the on-screen controls. Num Lock must be on for the default numpad shortcut. Shortcuts support Ctrl, Alt, and Shift combined with a letter, number, numpad digit, or F1–F12.
+Drag the title bar to move the borderless window. The gear opens settings. The Basic tab has window size, always-on-top, and translucency. Select Custom, close settings, and drag the bottom-right corner to resize; the custom size is saved. The Hotkeys tab lets you click a shortcut and press a replacement. Defaults are Ctrl + Numpad 9 to toggle the target dimension and Ctrl + R to clear the target and current snapshot. Settings persist between launches. Hotkeys work globally on Windows and require Windows PowerShell; if registration fails, choose another shortcut or use the on-screen controls. Num Lock must be on for the default numpad shortcut. Shortcuts support Ctrl, Alt, and Shift combined with a letter, number, numpad digit, or F1–F12.
 
-The coordinate conversion is exactly 8:1; fractional coordinates are kept. Nether portal placement is not predicted. The target is horizontal (X/Z); altitude and pitch are not used. Negative coordinates are red. The arrow shows the direction and degrees to turn: under 1° green, under 5° yellow, under 15° orange, and larger corrections red. These color thresholds are approximate, not verified against Ninjabrain Bot. Unsupported dimensions do not produce travel guidance. Clipboard access requires a graphical desktop session. The app does not predict strongholds or track movement continuously.
+The coordinate conversion is exactly 8:1; fractional coordinates are kept. Nether portal placement is not predicted. The target is horizontal (X/Z); altitude and pitch are not used. Negative coordinates are red. The arrow shows the direction and degrees to turn: a continuous green-to-yellow-to-red gradient from 0° to 180°, matching Ninjabrain Bot’s dark-lavender theme. Unsupported dimensions do not produce travel guidance. Clipboard access requires a graphical desktop session. The app does not predict strongholds or track movement continuously.
 
 ## Build and versioning
 

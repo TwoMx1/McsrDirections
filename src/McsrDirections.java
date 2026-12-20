@@ -19,7 +19,7 @@ public class McsrDirections {
     private static final Pattern TELEPORT = Pattern.compile("(?:^|\\s)tp\\s+@s\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)(?:\\s|$)");
     private static final Pattern DIMENSION = Pattern.compile("\\bin\\s+([a-z0-9_:.-]+)\\s+run\\s+tp\\b");
     private static final Color BG = new Color(0x2d3138), ROW = new Color(0x292b43), WHITE = new Color(0xeeeeef), RED = new Color(0xdc7477), GREEN = new Color(0x00ce29);
-    private final JFrame frame = new JFrame("MCSR Directions v0.1.1");
+    private final JFrame frame = new JFrame("MCSR Directions v0.2.0");
     private final JTextField targetX = new JTextField(7), targetZ = new JTextField(7);
     private final JComboBox<String> targetDimension = new JComboBox<>(new String[]{"Overworld", "Nether"});
     private final JLabel position = label("Waiting for a Minecraft F3+C snapshot", 13), status = label("Enter target coordinates, then press F3+C in Minecraft.", 13);
@@ -36,6 +36,8 @@ public class McsrDirections {
     private boolean translucent = preferences.getBoolean("translucent", false);
     private boolean toggleOk, resetOk;
     private Point dragOffset;
+    private int customWidth = preferences.getInt("customWidth", 930);
+    private int customHeight = preferences.getInt("customHeight", 255);
 
     record Snapshot(double x, double y, double z, double yaw, double pitch, String dimension) {}
     record Guidance(double overworldX, double overworldZ, double netherX, double netherZ, double distance, double yaw, double turn) {}
@@ -67,13 +69,16 @@ public class McsrDirections {
     private static String number(double value) { if (value == 0) value = 0; return String.format(Locale.US, "%.3f", value).replaceAll("0+$", "").replaceAll("\\.$", ""); }
     private static String coordinate(double value) { return "<span style='color:" + (value < 0 ? "#dc7477" : "#eeeeef") + "'>" + number(value) + "</span>"; }
     private static String coordinates(double x, double z) { return "<html>(" + coordinate(x) + ", " + coordinate(z) + ")</html>"; }
-    // A small angular error is green; larger corrections become yellow, orange and red.
+    // Ninjabrain's dark-lavender palette interpolates through HSB red, yellow, and green.
     static String turnColor(double turn) {
-        double amount = Math.abs(turn);
-        if (amount < 1) return "#00ce29";
-        if (amount < 5) return "#e8d34a";
-        if (amount < 15) return "#ef9b42";
-        return "#dc7477";
+        double score = Math.max(0, Math.min(1, 1 - Math.abs(turn) / 180.0));
+        Color left = score < 0.5 ? Color.RED : Color.YELLOW;
+        Color right = score < 0.5 ? Color.YELLOW : new Color(0x00ce29);
+        float t = (float) (score < 0.5 ? score * 2 : (score - 0.5) * 2);
+        float[] a = Color.RGBtoHSB(left.getRed(), left.getGreen(), left.getBlue(), null);
+        float[] b = Color.RGBtoHSB(right.getRed(), right.getGreen(), right.getBlue(), null);
+        Color result = Color.getHSBColor(a[0] * (1 - t) + b[0] * t, a[1] * (1 - t) + b[1] * t, a[2] * (1 - t) + b[2] * t);
+        return String.format(Locale.ROOT, "#%02x%02x%02x", result.getRed(), result.getGreen(), result.getBlue());
     }
     private void update() {
         try {
@@ -145,13 +150,13 @@ public class McsrDirections {
         button.setFocusPainted(false); button.setBorder(BorderFactory.createEmptyBorder(5, 10, 5, 10));
         return button;
     }
-    private void installWindowDragging(JComponent component) {
+    private void installWindowDragging(JComponent component, Window window) {
         MouseAdapter drag = new MouseAdapter() {
-            public void mousePressed(MouseEvent e) { if (SwingUtilities.isLeftMouseButton(e)) dragOffset = e.getPoint(); }
+            public void mousePressed(MouseEvent e) { if (SwingUtilities.isLeftMouseButton(e)) { Point point = e.getLocationOnScreen(); Point origin = window.getLocation(); dragOffset = new Point(point.x - origin.x, point.y - origin.y); } }
             public void mouseReleased(MouseEvent e) { dragOffset = null; }
             public void mouseDragged(MouseEvent e) {
                 if (dragOffset != null) {
-                    Point screen = e.getLocationOnScreen(); frame.setLocation(screen.x - dragOffset.x, screen.y - dragOffset.y);
+                    Point screen = e.getLocationOnScreen(); window.setLocation(screen.x - dragOffset.x, screen.y - dragOffset.y);
                 }
             }
         };
@@ -164,7 +169,7 @@ public class McsrDirections {
         JPanel root = new JPanel(new BorderLayout()); root.setBackground(ROW);
         JPanel titleBar = new JPanel(new BorderLayout()); titleBar.setBackground(new Color(0x1b1b28));
         JLabel title = label("MCSR Directions", 19); title.setBorder(BorderFactory.createEmptyBorder(0, 9, 0, 0));
-        JLabel version = label(" v0.1.1", 12); version.setForeground(new Color(0x9294a1));
+        JLabel version = label(" v0.2.0", 12); version.setForeground(new Color(0x9294a1));
         JPanel titleText = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0)); titleText.setOpaque(false); titleText.add(title); titleText.add(version);
         titleBar.add(titleText, BorderLayout.WEST);
         JPanel controls = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0)); controls.setOpaque(false);
@@ -172,7 +177,7 @@ public class McsrDirections {
         settings.addActionListener(e -> showSettings()); minimize.addActionListener(e -> frame.setState(Frame.ICONIFIED));
         close.addActionListener(e -> frame.dispatchEvent(new WindowEvent(frame, WindowEvent.WINDOW_CLOSING)));
         controls.add(settings); controls.add(minimize); controls.add(close); titleBar.add(controls, BorderLayout.EAST);
-        installWindowDragging(titleBar); installWindowDragging(titleText); installWindowDragging(title); installWindowDragging(version);
+        installWindowDragging(titleBar, frame); installWindowDragging(titleText, frame); installWindowDragging(title, frame); installWindowDragging(version, frame);
         root.add(titleBar, BorderLayout.NORTH);
         JPanel panel = new JPanel(); panel.setBackground(ROW); panel.setLayout(new BoxLayout(panel, BoxLayout.Y_AXIS));
         JPanel table = new JPanel(new GridLayout(2, 4, 0, 0)); table.setBackground(BG);
@@ -189,9 +194,25 @@ public class McsrDirections {
         panel.add(input);
         JPanel details = new JPanel(); details.setBackground(ROW); details.setBorder(BorderFactory.createEmptyBorder(7, 10, 8, 10)); details.setLayout(new BoxLayout(details, BoxLayout.Y_AXIS)); details.setAlignmentX(Component.LEFT_ALIGNMENT);
         details.add(position); details.add(Box.createVerticalStrut(3)); details.add(status); details.add(Box.createVerticalStrut(3)); details.add(hotkeyStatus); panel.add(details);
+        JPanel footer = new JPanel(new BorderLayout()); footer.setBackground(ROW); footer.setMaximumSize(new Dimension(Integer.MAX_VALUE, 15)); footer.setAlignmentX(Component.LEFT_ALIGNMENT);
+        JLabel grip = label("◢", 14); grip.setForeground(new Color(0x9294a1)); grip.setCursor(Cursor.getPredefinedCursor(Cursor.SE_RESIZE_CURSOR));
+        grip.setToolTipText("Drag to resize the window");
+        MouseAdapter resize = new MouseAdapter() {
+            private Point start; private Dimension original;
+            public void mousePressed(MouseEvent e) { start = e.getLocationOnScreen(); original = frame.getSize(); }
+            public void mouseDragged(MouseEvent e) {
+                if (start == null) return;
+                Point now = e.getLocationOnScreen();
+                customWidth = Math.max(760, original.width + now.x - start.x); customHeight = Math.max(270, original.height + now.y - start.y);
+                windowSize = "Custom"; frame.setSize(customWidth, customHeight);
+                preferences.put("windowSize", windowSize); preferences.putInt("customWidth", customWidth); preferences.putInt("customHeight", customHeight);
+            }
+            public void mouseReleased(MouseEvent e) { start = null; }
+        };
+        grip.addMouseListener(resize); grip.addMouseMotionListener(resize); footer.add(grip, BorderLayout.EAST); footer.setPreferredSize(new Dimension(20, 15)); root.add(footer, BorderLayout.SOUTH);
         DocumentListener listener = new DocumentListener() { public void insertUpdate(DocumentEvent e) { update(); } public void removeUpdate(DocumentEvent e) { update(); } public void changedUpdate(DocumentEvent e) { update(); } };
         targetX.getDocument().addDocumentListener(listener); targetZ.getDocument().addDocumentListener(listener); targetDimension.addActionListener(e -> update());
-        root.add(panel, BorderLayout.CENTER); frame.setContentPane(root); frame.setMinimumSize(new Dimension(760, 255));
+        root.add(panel, BorderLayout.CENTER); frame.setContentPane(root); frame.setMinimumSize(new Dimension(760, 270));
         applyAppearance(); frame.setLocationRelativeTo(null); frame.setVisible(true);
         new Timer(500, e -> readClipboard(false)).start();
         startHotkeys();
@@ -212,9 +233,10 @@ public class McsrDirections {
         try { frame.setOpacity(translucent ? 0.88f : 1f); }
         catch (UnsupportedOperationException | IllegalComponentStateException ex) { translucent = false; status.setText("Window translucency is not supported on this display."); }
         switch (windowSize) {
-            case "Small" -> frame.setSize(760, 255);
+            case "Small" -> frame.setSize(760, 270);
             case "Large" -> frame.setSize(1100, 300);
-            default -> frame.setSize(930, 255);
+            case "Custom" -> frame.setSize(Math.max(760, customWidth), Math.max(270, customHeight));
+            default -> frame.setSize(930, 270);
         }
         int size = windowSize.equals("Small") ? 22 : windowSize.equals("Large") ? 34 : 28;
         for (JLabel c : new JLabel[]{location, distance, nether, angle}) c.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, size));
@@ -238,23 +260,36 @@ public class McsrDirections {
         return captured[0];
     }
     private void showSettings() {
-        JDialog dialog = new JDialog(frame, "Settings", true);
-        JTabbedPane tabs = new JTabbedPane();
-        JPanel basic = new JPanel(); basic.setBorder(BorderFactory.createEmptyBorder(15, 15, 15, 15)); basic.setLayout(new BoxLayout(basic, BoxLayout.Y_AXIS));
-        basic.add(new JLabel("Window size"));
-        JPanel sizes = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 4)); ButtonGroup group = new ButtonGroup();
-        for (String size : new String[]{"Small", "Medium", "Large"}) {
-            JRadioButton button = new JRadioButton(size, size.equals(windowSize)); group.add(button); sizes.add(button);
+        JDialog dialog = new JDialog(frame, "Settings", true); dialog.setUndecorated(true);
+        JPanel root = new JPanel(new BorderLayout()); root.setBackground(ROW);
+        JPanel titleBar = new JPanel(new BorderLayout()); titleBar.setBackground(new Color(0x1b1b28));
+        JLabel heading = label("Settings", 19); heading.setBorder(BorderFactory.createEmptyBorder(0, 10, 0, 0));
+        JButton close = titleButton("×", "Close"); close.addActionListener(e -> dialog.dispose());
+        titleBar.add(heading, BorderLayout.CENTER); titleBar.add(close, BorderLayout.EAST);
+        installWindowDragging(titleBar, dialog); installWindowDragging(heading, dialog); root.add(titleBar, BorderLayout.NORTH);
+        JPanel content = new JPanel(new BorderLayout()); content.setBackground(ROW);
+        JPanel tabBar = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0)); tabBar.setBackground(new Color(0x1b1b28));
+        JPanel cards = new JPanel(new CardLayout()); cards.setBackground(ROW);
+        JButton basicTab = actionButton("Basic"), hotkeyTab = actionButton("Hotkeys"); tabBar.add(basicTab); tabBar.add(hotkeyTab);
+        basicTab.addActionListener(e -> ((CardLayout) cards.getLayout()).show(cards, "basic"));
+        hotkeyTab.addActionListener(e -> ((CardLayout) cards.getLayout()).show(cards, "hotkeys"));
+        content.add(tabBar, BorderLayout.NORTH); content.add(cards, BorderLayout.CENTER);
+        JPanel basic = new JPanel(); basic.setBackground(ROW); basic.setBorder(BorderFactory.createEmptyBorder(15, 18, 15, 18)); basic.setLayout(new BoxLayout(basic, BoxLayout.Y_AXIS));
+        basic.add(label("Window size", 16));
+        JPanel sizes = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 4)); sizes.setBackground(ROW); sizes.setAlignmentX(Component.LEFT_ALIGNMENT); ButtonGroup group = new ButtonGroup();
+        for (String size : new String[]{"Small", "Medium", "Large", "Custom"}) {
+            JRadioButton button = new JRadioButton(size, size.equals(windowSize)); button.setForeground(WHITE); button.setBackground(ROW); button.setFocusPainted(false); group.add(button); sizes.add(button);
             button.addActionListener(e -> { windowSize = size; preferences.put("windowSize", size); applyAppearance(); });
         }
-        basic.add(sizes);
+        basic.add(sizes); JLabel hint = label("Custom: drag the bottom-right corner of the main window", 12); hint.setForeground(new Color(0xb7b9c9)); basic.add(hint); basic.add(Box.createVerticalStrut(10));
         JCheckBox top = new JCheckBox("Always on top", alwaysOnTop), transparent = new JCheckBox("Translucent window", translucent);
+        for (JCheckBox box : new JCheckBox[]{top, transparent}) { box.setForeground(WHITE); box.setBackground(ROW); box.setFocusPainted(false); }
         top.addActionListener(e -> { alwaysOnTop = top.isSelected(); preferences.putBoolean("alwaysOnTop", alwaysOnTop); applyAppearance(); });
         transparent.addActionListener(e -> { translucent = transparent.isSelected(); applyAppearance(); transparent.setSelected(translucent); preferences.putBoolean("translucent", translucent); });
-        basic.add(top); basic.add(transparent); tabs.addTab("Basic", basic);
-        JPanel keys = new JPanel(new GridLayout(0, 2, 10, 10)); keys.setBorder(BorderFactory.createEmptyBorder(16, 16, 16, 16));
-        JButton toggleButton = new JButton(toggleShortcut.display()), resetButton = new JButton(resetShortcut.display());
-        keys.add(new JLabel("Toggle target dimension")); keys.add(toggleButton); keys.add(new JLabel("Reset all")); keys.add(resetButton);
+        basic.add(top); basic.add(transparent); cards.add(basic, "basic");
+        JPanel keys = new JPanel(new GridLayout(0, 2, 10, 10)); keys.setBackground(ROW); keys.setBorder(BorderFactory.createEmptyBorder(16, 16, 16, 16));
+        JButton toggleButton = actionButton(toggleShortcut.display()), resetButton = actionButton(resetShortcut.display());
+        keys.add(label("Toggle target dimension", 14)); keys.add(toggleButton); keys.add(label("Reset all", 14)); keys.add(resetButton);
         toggleButton.addActionListener(e -> {
             GlobalHotkeys.Shortcut chosen = captureShortcut(dialog); if (chosen == null) return;
             if (chosen.equals(resetShortcut)) { JOptionPane.showMessageDialog(dialog, "Choose a different shortcut from Reset all."); return; }
@@ -265,7 +300,7 @@ public class McsrDirections {
             if (chosen.equals(toggleShortcut)) { JOptionPane.showMessageDialog(dialog, "Choose a different shortcut from Toggle target dimension."); return; }
             resetShortcut = chosen; preferences.putInt("resetModifiers", chosen.modifiers()); preferences.putInt("resetKey", chosen.key()); resetButton.setText(chosen.display()); startHotkeys();
         });
-        tabs.addTab("Hotkeys", keys); dialog.add(tabs); dialog.setSize(470, 240); dialog.setLocationRelativeTo(frame); dialog.setVisible(true);
+        cards.add(keys, "hotkeys"); root.add(content, BorderLayout.CENTER); dialog.setContentPane(root); dialog.setSize(520, 270); dialog.setLocationRelativeTo(frame); dialog.setVisible(true);
     }
     private void startHotkeys() {
         if (hotkeys != null) hotkeys.close();

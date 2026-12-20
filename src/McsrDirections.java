@@ -4,6 +4,9 @@ import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.awt.event.WindowEvent;
+import java.awt.event.WindowAdapter;
+import java.awt.event.ComponentAdapter;
+import java.awt.event.ComponentEvent;
 import java.util.prefs.Preferences;
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
@@ -19,7 +22,7 @@ public class McsrDirections {
     private static final Pattern TELEPORT = Pattern.compile("(?:^|\\s)tp\\s+@s\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)(?:\\s|$)");
     private static final Pattern DIMENSION = Pattern.compile("\\bin\\s+([a-z0-9_:.-]+)\\s+run\\s+tp\\b");
     private static final Color BG = new Color(0x2d3138), ROW = new Color(0x292b43), WHITE = new Color(0xeeeeef), RED = new Color(0xdc7477), GREEN = new Color(0x00ce29);
-    private final JFrame frame = new JFrame("MCSR Directions v0.4.0");
+    private final JFrame frame = new JFrame("MCSR Directions v0.5.0");
     private final JTextField targetX = new JTextField(7), targetZ = new JTextField(7);
     private final JComboBox<String> targetDimension = new JComboBox<>(new String[]{"Overworld", "Nether"});
     private final JLabel position = label("Waiting for a Minecraft F3+C snapshot", 13), status = label("Enter target coordinates, then press F3+C in Minecraft.", 13);
@@ -46,6 +49,55 @@ public class McsrDirections {
 
     record Snapshot(double x, double y, double z, double yaw, double pitch, String dimension) {}
     record Guidance(double overworldX, double overworldZ, double netherX, double netherZ, double distance, double yaw, double turn) {}
+    static String encodeSnapshot(Snapshot s) {
+        return s.x + "|" + s.y + "|" + s.z + "|" + s.yaw + "|" + s.pitch + "|" + s.dimension;
+    }
+    static Snapshot decodeSnapshot(String text) {
+        if (text == null) return null;
+        String[] parts = text.split("\\|", -1);
+        if (parts.length != 6 || !parts[5].matches("[a-z0-9_:.-]+")) return null;
+        try {
+            double[] v = new double[5];
+            for (int i = 0; i < v.length; i++) { v[i] = Double.parseDouble(parts[i]); if (!Double.isFinite(v[i])) return null; }
+            return new Snapshot(v[0], v[1], v[2], v[3], v[4], parts[5]);
+        } catch (NumberFormatException e) { return null; }
+    }
+    static boolean titleBarVisible(Rectangle window, Rectangle screen) {
+        // Keep enough of the title bar on one connected screen to drag or close it.
+        return window.y >= screen.y && (long) window.y + 34 <= (long) screen.y + screen.height
+                && (long) window.x + 120 <= (long) screen.x + screen.width
+                && (long) window.x + window.width - 120 >= screen.x;
+    }
+    private void saveTarget() {
+        String x = targetX.getText(), z = targetZ.getText();
+        if (x.length() <= Preferences.MAX_VALUE_LENGTH) preferences.put("targetX", x);
+        if (z.length() <= Preferences.MAX_VALUE_LENGTH) preferences.put("targetZ", z);
+        preferences.putInt("targetDimension", targetDimension.getSelectedIndex());
+    }
+    private void saveSnapshot() {
+        if (current == null) preferences.remove("lastSnapshot");
+        else preferences.put("lastSnapshot", encodeSnapshot(current));
+    }
+    private void updatePositionLabel() {
+        if (current == null) position.setText("Waiting for a Minecraft F3+C snapshot");
+        else position.setText(String.format(Locale.US, "Position: %.2f, %.2f, %.2f  |  yaw: %.2f°  |  %s", current.x, current.y, current.z, current.yaw, current.dimension));
+    }
+    private void saveWindowPosition() {
+        if (frame.isShowing() && (frame.getExtendedState() & Frame.ICONIFIED) == 0) {
+            Point p = frame.getLocation(); preferences.putInt("windowX", p.x); preferences.putInt("windowY", p.y);
+            preferences.putBoolean("hasWindowPosition", true);
+        }
+    }
+    private void restoreWindowPosition() {
+        if (preferences.getBoolean("hasWindowPosition", false)) {
+            int x = preferences.getInt("windowX", 0), y = preferences.getInt("windowY", 0);
+            Rectangle bounds = new Rectangle(x, y, frame.getWidth(), frame.getHeight());
+            for (GraphicsDevice device : GraphicsEnvironment.getLocalGraphicsEnvironment().getScreenDevices()) {
+                if (titleBarVisible(bounds, device.getDefaultConfiguration().getBounds())) { frame.setLocation(x, y); return; }
+            }
+        }
+        frame.setLocationRelativeTo(null);
+    }
     static Snapshot parse(String text) {
         Matcher m = TELEPORT.matcher(text);
         if (!m.find()) return null;
@@ -119,8 +171,7 @@ public class McsrDirections {
             Snapshot snapshot = parse(text);
             if (snapshot != null) {
                 current = snapshot;
-                position.setText(String.format(Locale.US, "Position: %.2f, %.2f, %.2f  |  yaw: %.2f°  |  %s", current.x, current.y, current.z, current.yaw, current.dimension));
-                update();
+                saveSnapshot(); updatePositionLabel(); update();
             } else if (manual) status.setText("Clipboard does not contain a valid F3+C teleport command.");
         } catch (Exception ex) { if (manual) status.setText("Clipboard unavailable. Try again."); }
     }
@@ -181,11 +232,14 @@ public class McsrDirections {
         frame.getRootPane().getActionMap().put("recoverWindow", new AbstractAction() {
             public void actionPerformed(java.awt.event.ActionEvent e) { recoverWindow(); }
         });
-        targetDimension.setSelectedIndex(1);
+        int savedDimension = preferences.getInt("targetDimension", 1);
+        targetDimension.setSelectedIndex(savedDimension == 0 ? 0 : 1);
+        targetX.setText(preferences.get("targetX", "")); targetZ.setText(preferences.get("targetZ", ""));
+        current = decodeSnapshot(preferences.get("lastSnapshot", null)); updatePositionLabel();
         JPanel root = new JPanel(new BorderLayout()); root.setBackground(ROW);
         JPanel titleBar = new JPanel(new BorderLayout()); titleBar.setBackground(new Color(0x1b1b28));
         JLabel title = label("MCSR Directions", 19); title.setBorder(BorderFactory.createEmptyBorder(0, 9, 0, 0));
-        JLabel version = label(" v0.4.0", 12); version.setForeground(new Color(0x9294a1));
+        JLabel version = label(" v0.5.0", 12); version.setForeground(new Color(0x9294a1));
         JPanel titleText = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0)); titleText.setOpaque(false); titleText.add(title); titleText.add(version);
         titleBar.add(titleText, BorderLayout.WEST);
         JPanel controls = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0)); controls.setOpaque(false);
@@ -228,11 +282,22 @@ public class McsrDirections {
             public void mouseReleased(MouseEvent e) { start = null; }
         };
         grip.addMouseListener(resize); grip.addMouseMotionListener(resize); footer.add(grip, BorderLayout.EAST); footer.setPreferredSize(new Dimension(20, 15)); root.add(footer, BorderLayout.SOUTH);
-        DocumentListener listener = new DocumentListener() { public void insertUpdate(DocumentEvent e) { update(); } public void removeUpdate(DocumentEvent e) { update(); } public void changedUpdate(DocumentEvent e) { update(); } };
-        targetX.getDocument().addDocumentListener(listener); targetZ.getDocument().addDocumentListener(listener); targetDimension.addActionListener(e -> update());
+        DocumentListener listener = new DocumentListener() { public void insertUpdate(DocumentEvent e) { saveTarget(); update(); } public void removeUpdate(DocumentEvent e) { saveTarget(); update(); } public void changedUpdate(DocumentEvent e) { saveTarget(); update(); } };
+        targetX.getDocument().addDocumentListener(listener); targetZ.getDocument().addDocumentListener(listener); targetDimension.addActionListener(e -> { saveTarget(); update(); });
         root.add(panel, BorderLayout.CENTER); frame.setContentPane(root); frame.setMinimumSize(new Dimension(760, 210));
-        applyAppearance(); frame.setLocationRelativeTo(null); frame.setVisible(true);
-        readClipboard(false);
+        applyAppearance(); restoreWindowPosition(); frame.setVisible(true);
+        Timer savePosition = new Timer(400, e -> saveWindowPosition()); savePosition.setRepeats(false);
+        frame.addComponentListener(new ComponentAdapter() { public void componentMoved(ComponentEvent e) { if (frame.isShowing()) savePosition.restart(); } });
+        frame.addWindowListener(new WindowAdapter() { public void windowClosing(WindowEvent e) {
+            saveTarget(); saveSnapshot(); saveWindowPosition();
+            try { preferences.flush(); } catch (java.util.prefs.BackingStoreException ignored) { }
+        } });
+        update();
+        // Keep the restored snapshot instead of re-importing an old clipboard on startup.
+        if (current != null) {
+            try { previousClipboard = (String) Toolkit.getDefaultToolkit().getSystemClipboard().getData(DataFlavor.stringFlavor); }
+            catch (Exception ignored) { }
+        } else readClipboard(false);
         // Retry transient clipboard locks and fall back to polling if the Windows listener fails.
         new Timer(100, e -> { if (!useClipboardListener || !clipboardNotifications || clipboardRetry) readClipboard(false); }).start();
         startHotkeys();
@@ -241,7 +306,7 @@ public class McsrDirections {
     private void reset() {
         // Preserve the last clipboard value so a reset does not immediately re-import it.
         try { previousClipboard = (String) Toolkit.getDefaultToolkit().getSystemClipboard().getData(DataFlavor.stringFlavor); } catch (Exception ignored) { }
-        current = null;
+        current = null; saveSnapshot();
         targetX.setText(""); targetZ.setText(""); targetDimension.setSelectedIndex(1);
         position.setText("Waiting for a Minecraft F3+C snapshot");
         status.setText("Cleared. Enter a target and press F3+C in Minecraft.");

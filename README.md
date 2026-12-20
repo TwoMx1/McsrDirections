@@ -4,7 +4,7 @@ A standalone Minecraft Java Edition travel helper. Enter a target X/Z and briefl
 
 ## Run
 
-Install Java 17 or newer and open `release/McsrDirections-0.6.0.jar`, or run `java -jar release/McsrDirections-0.6.0.jar`. Older builds are in `release/older versions`.
+Install Java 17 or newer and open `release/McsrDirections-0.6.1.jar`, or run `java -jar release/McsrDirections-0.6.1.jar`. Older builds are in `release/older versions`.
 
 1. Select the target dimension (Nether is the default) and enter X and Z.
 2. Briefly press F3+C in Minecraft. Do not hold it: holding the keys can trigger Minecraft's debug crash.
@@ -24,6 +24,6 @@ In Settings > Clipboard, choose between polling every 100 ms (the default) and W
 
 ## Player coordinates from Minecraft chat
 
-Click **Detect Prism**, then choose the instance whose Minecraft log should be followed. If Prism is installed in a non-standard location, choose Browse and select its `minecraft/logs/latest.log` file. The app reads new client `[CHAT] <player> x... y... z...` lines only; existing chat history is not replayed. Each player gets a row and new coordinates replace their previous ones. At most six players are kept; a seventh replaces the player whose coordinates were updated least recently.
+Click **Detect Prism**, then choose the instance whose Minecraft log should be followed. If Prism is installed in a non-standard location, choose Browse and select its `minecraft/logs/latest.log` file. The app reads new client `[CHAT] <player> x... y... z...` lines only; existing chat history is not replayed. Each player gets a row and new coordinates replace their previous ones. The window grows as rows are added, including with a custom window size; it scrolls if there is not enough screen space. At most six players are kept; a seventh replaces the player whose coordinates were updated least recently.
 
 The Target dimension selector applies to all manual and chat coordinates. The log does not identify their dimension, so select the dimension the coordinates refer to. Player rows and the selected log are remembered across launches; Reset clears all rows and the manual target. The input field remains available for a separate manual target. Only chat messages that appear in the client log can be detected.

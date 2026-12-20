@@ -27,7 +27,7 @@ public class McsrDirections {
     private static final Pattern TELEPORT = Pattern.compile("(?:^|\\s)tp\\s+@s\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)(?:\\s|$)");
     private static final Pattern DIMENSION = Pattern.compile("\\bin\\s+([a-z0-9_:.-]+)\\s+run\\s+tp\\b");
     private static final Color BG = new Color(0x2d3138), ROW = new Color(0x292b43), WHITE = new Color(0xeeeeef), RED = new Color(0xdc7477), GREEN = new Color(0x00ce29);
-    private final JFrame frame = new JFrame("MCSR Directions v0.6.0");
+    private final JFrame frame = new JFrame("MCSR Directions v0.6.1");
     private final JTextField targetX = new JTextField(7), targetZ = new JTextField(7);
     private final JComboBox<String> targetDimension = new JComboBox<>(new String[]{"Overworld", "Nether"});
     private final JLabel position = label("Waiting for a Minecraft F3+C snapshot", 13), status = label("Enter target coordinates, then press F3+C in Minecraft.", 13);
@@ -49,6 +49,7 @@ public class McsrDirections {
     private boolean showDebug = preferences.getBoolean("showDebug", false);
     private JPanel debugDetails;
     private JPanel resultsTable;
+    private JScrollPane resultsScroll;
     private final Map<String, PlayerRow> playerRows = new LinkedHashMap<>(8, 0.75f, true);
     private final JLabel logStatus = label("No Minecraft log connected", 12);
     private ChatLogReader chatReader;
@@ -223,7 +224,12 @@ public class McsrDirections {
                 c.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, fontSize)); c.setOpaque(true); c.setBackground(ROW); c.setBorder(BorderFactory.createEmptyBorder(5, 3, 5, 3)); addTableCell(resultsTable, c);
             }
         }
-        resultsTable.setPreferredSize(new Dimension(700, (2 + playerRows.size()) * 40));
+        int tableHeight = (2 + playerRows.size()) * 40;
+        resultsTable.setPreferredSize(new Dimension(700, tableHeight));
+        if (resultsScroll != null) {
+            resultsScroll.setPreferredSize(new Dimension(700, tableHeight));
+            resultsScroll.setMaximumSize(new Dimension(Integer.MAX_VALUE, tableHeight));
+        }
         resultsTable.revalidate(); resultsTable.repaint();
         updatePlayerRows();
     }
@@ -237,7 +243,7 @@ public class McsrDirections {
             row = new PlayerRow(value.player(), value.x(), value.z()); playerRows.put(key, row);
         } else { row.name.setText(value.player()); row.x = value.x(); row.z = value.z(); }
         rebuildPlayerRows(); savePlayers();
-        if (changedCount && !windowSize.equals("Custom")) applyAppearance();
+        if (changedCount) applyAppearance();
     }
     private void connectLog(Path log) {
         if (chatReader != null) { chatReader.close(); chatReader = null; }
@@ -349,7 +355,7 @@ public class McsrDirections {
         JPanel root = new JPanel(new BorderLayout()); root.setBackground(ROW);
         JPanel titleBar = new JPanel(new BorderLayout()); titleBar.setBackground(new Color(0x1b1b28));
         JLabel title = label("MCSR Directions", 19); title.setBorder(BorderFactory.createEmptyBorder(0, 9, 0, 0));
-        JLabel version = label(" v0.6.0", 12); version.setForeground(new Color(0x9294a1));
+        JLabel version = label(" v0.6.1", 12); version.setForeground(new Color(0x9294a1));
         JPanel titleText = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0)); titleText.setOpaque(false); titleText.add(title); titleText.add(version);
         titleBar.add(titleText, BorderLayout.WEST);
         JPanel controls = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0)); controls.setOpaque(false);
@@ -365,8 +371,8 @@ public class McsrDirections {
         JLabel manual = cell(); manual.setText("Manual");
         for (JLabel c : new JLabel[]{manual, location, distance, nether, angle}) { c.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 21)); c.setOpaque(true); c.setBackground(ROW); c.setBorder(BorderFactory.createEmptyBorder(5, 3, 5, 3)); addTableCell(table, c); }
         restorePlayers(); rebuildPlayerRows();
-        JScrollPane tableScroll = new JScrollPane(table, JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED, JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
-        tableScroll.setBorder(null); tableScroll.setAlignmentX(Component.LEFT_ALIGNMENT); tableScroll.setMinimumSize(new Dimension(0, 70)); tableScroll.getViewport().setBackground(ROW); panel.add(tableScroll);
+        JScrollPane tableScroll = new JScrollPane(table, JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED, JScrollPane.HORIZONTAL_SCROLLBAR_NEVER); resultsScroll = tableScroll;
+        tableScroll.setBorder(null); tableScroll.setAlignmentX(Component.LEFT_ALIGNMENT); tableScroll.setMinimumSize(new Dimension(0, 70)); tableScroll.getViewport().setBackground(ROW); panel.add(tableScroll); rebuildPlayerRows();
         JPanel input = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 8)); input.setBackground(BG); input.setAlignmentX(Component.LEFT_ALIGNMENT);
         targetX.setBackground(new Color(0x202130)); targetX.setForeground(WHITE); targetX.setCaretColor(WHITE);
         targetZ.setBackground(new Color(0x202130)); targetZ.setForeground(WHITE); targetZ.setCaretColor(WHITE);
@@ -374,11 +380,11 @@ public class McsrDirections {
         input.add(label("Target", 15)); input.add(targetDimension); input.add(label("X", 15)); input.add(targetX); input.add(label("Z", 15)); input.add(targetZ);
         JButton paste = actionButton("Read clipboard"); input.add(paste); paste.addActionListener(e -> readClipboard(true));
         JButton reset = actionButton("Reset"); input.add(reset); reset.addActionListener(e -> reset());
-        panel.add(input);
+        input.setMaximumSize(new Dimension(Integer.MAX_VALUE, input.getPreferredSize().height)); panel.add(input);
         JPanel logPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 2)); logPanel.setBackground(ROW); logPanel.setAlignmentX(Component.LEFT_ALIGNMENT);
-        JButton detect = actionButton("Detect Prism"); detect.addActionListener(e -> detectPrismLog()); logPanel.add(detect); logPanel.add(logStatus); panel.add(logPanel);
+        JButton detect = actionButton("Detect Prism"); detect.addActionListener(e -> detectPrismLog()); logPanel.add(detect); logPanel.add(logStatus); logPanel.setMaximumSize(new Dimension(Integer.MAX_VALUE, logPanel.getPreferredSize().height)); panel.add(logPanel);
         JPanel details = new JPanel(); debugDetails = details; details.setVisible(showDebug); details.setBackground(ROW); details.setBorder(BorderFactory.createEmptyBorder(7, 10, 8, 10)); details.setLayout(new BoxLayout(details, BoxLayout.Y_AXIS)); details.setAlignmentX(Component.LEFT_ALIGNMENT);
-        details.add(position); details.add(Box.createVerticalStrut(3)); details.add(status); details.add(Box.createVerticalStrut(3)); details.add(hotkeyStatus); panel.add(details);
+        details.add(position); details.add(Box.createVerticalStrut(3)); details.add(status); details.add(Box.createVerticalStrut(3)); details.add(hotkeyStatus); details.setMaximumSize(new Dimension(Integer.MAX_VALUE, details.getPreferredSize().height)); panel.add(details);
         JPanel footer = new JPanel(new BorderLayout()); footer.setBackground(ROW); footer.setMaximumSize(new Dimension(Integer.MAX_VALUE, 15)); footer.setAlignmentX(Component.LEFT_ALIGNMENT);
         JLabel grip = label("◢", 14); grip.setForeground(new Color(0x9294a1)); grip.setCursor(Cursor.getPredefinedCursor(Cursor.SE_RESIZE_CURSOR));
         grip.setToolTipText("Drag to resize the window");
@@ -390,8 +396,11 @@ public class McsrDirections {
                 Point now = e.getLocationOnScreen();
                 Rectangle screen = frame.getGraphicsConfiguration().getBounds();
                 customWidth = Math.max(760, Math.min(original.width + now.x - start.x, Math.max(760, screen.width)));
-                customHeight = Math.max(showDebug ? 270 : 210, Math.min(original.height + now.y - start.y, Math.max(showDebug ? 270 : 210, screen.height)));
-                windowSize = "Custom"; frame.setSize(customWidth, customHeight);
+                int extraHeight = playerRows.size() * 40;
+                int minimumBase = showDebug ? 270 : 210;
+                int desired = Math.max(minimumBase + extraHeight, Math.min(original.height + now.y - start.y, Math.max(minimumBase + extraHeight, screen.height)));
+                customHeight = Math.max(minimumBase, desired - extraHeight);
+                windowSize = "Custom"; frame.setSize(customWidth, Math.min(desired, screen.height));
                 preferences.put("windowSize", windowSize); preferences.putInt("customWidth", customWidth); preferences.putInt("customHeight", customHeight);
             }
             public void mouseReleased(MouseEvent e) { start = null; }
@@ -430,7 +439,7 @@ public class McsrDirections {
         status.setText("Cleared. Enter a target and press F3+C in Minecraft.");
         update();
         status.setText("Cleared. Enter a target and press F3+C in Minecraft.");
-        if (!windowSize.equals("Custom")) applyAppearance();
+        applyAppearance();
     }
     private void recoverWindow() {
         windowSize = "Medium"; customWidth = 930; customHeight = 270;
@@ -452,9 +461,14 @@ public class McsrDirections {
             }
             default -> frame.setSize(930, showDebug ? 270 : 210);
         }
-        if (!windowSize.equals("Custom") && !playerRows.isEmpty()) {
+        if (!playerRows.isEmpty()) {
             Rectangle screen = frame.getGraphicsConfiguration().getBounds();
-            frame.setSize(frame.getWidth(), Math.min(screen.height, frame.getHeight() + playerRows.size() * 40));
+            Insets insets = Toolkit.getDefaultToolkit().getScreenInsets(frame.getGraphicsConfiguration());
+            int top = screen.y + insets.top, bottom = screen.y + screen.height - insets.bottom;
+            int usableHeight = Math.max(210, bottom - top);
+            frame.setSize(frame.getWidth(), Math.min(usableHeight, frame.getHeight() + playerRows.size() * 40));
+            if (frame.isShowing() && (long) frame.getY() + frame.getHeight() > bottom)
+                frame.setLocation(frame.getX(), Math.max(top, bottom - frame.getHeight()));
         }
         int size = windowSize.equals("Small") ? 18 : windowSize.equals("Large") ? 24 : 21;
         for (JLabel c : new JLabel[]{location, distance, nether, angle}) c.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, size));

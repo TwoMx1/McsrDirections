@@ -9,10 +9,13 @@ import java.util.regex.*;
 /** Follows new lines of a Minecraft client log without replaying old chat. */
 public final class ChatLogReader implements AutoCloseable {
     private static final Pattern CHAT = Pattern.compile("\\[CHAT\\]\\s*<([A-Za-z0-9_]{1,16})>\\s+[xX]([+-]?\\d+)\\s+[yY]([+-]?\\d+)\\s+[zZ]([+-]?\\d+)\\s*$");
+    private static final Pattern ANNOUNCEMENT = Pattern.compile("(?i)\\[CHAT\\]\\s*<([A-Za-z0-9_]{1,16})>\\s+(lava|bastion|fortress)\\s+(?:north|south|east|west)(?:\\s+(?:north|south|east|west))?(?:\\s+\\([+\\-xz\\s]+\\))?\\s*$");
     public record Coordinates(String player, double x, double z) {}
+    public record Announcement(String player, StructureTracker.Type type) {}
     public record Candidate(String instance, Path log) { public String toString() { return instance; } }
     private final Path path;
     private final Consumer<Coordinates> onCoordinates;
+    private final Consumer<Announcement> onAnnouncement;
     private final Consumer<String> onStatus;
     private volatile boolean closed;
     private volatile Thread thread;
@@ -22,7 +25,15 @@ public final class ChatLogReader implements AutoCloseable {
     private boolean discardLongLine;
 
     public ChatLogReader(Path path, Consumer<Coordinates> onCoordinates, Consumer<String> onStatus) {
-        this.path = path; this.onCoordinates = onCoordinates; this.onStatus = onStatus;
+        this(path, onCoordinates, announcement -> {}, onStatus);
+    }
+    public ChatLogReader(Path path, Consumer<Coordinates> onCoordinates, Consumer<Announcement> onAnnouncement, Consumer<String> onStatus) {
+        this.path = path; this.onCoordinates = onCoordinates; this.onAnnouncement = onAnnouncement; this.onStatus = onStatus;
+    }
+    public static Announcement parseAnnouncement(String line) {
+        Matcher match = ANNOUNCEMENT.matcher(line);
+        if (!match.find()) return null;
+        return new Announcement(match.group(1), StructureTracker.Type.valueOf(match.group(2).toUpperCase(Locale.ROOT)));
     }
     public static Coordinates parse(String line) {
         Matcher match = CHAT.matcher(line);
@@ -80,8 +91,10 @@ public final class ChatLogReader implements AutoCloseable {
                             int value = buffer[i] & 255;
                             if (value == '\n') {
                                 if (!discardLongLine) {
-                                    Coordinates coordinates = parse(new String(partial.toByteArray(), StandardCharsets.UTF_8).trim());
-                                    if (coordinates != null) onCoordinates.accept(coordinates);
+                                    String line = new String(partial.toByteArray(), StandardCharsets.UTF_8).trim();
+                                    Announcement announcement = parseAnnouncement(line);
+                                    if (announcement != null) onAnnouncement.accept(announcement);
+                                    else { Coordinates coordinates = parse(line); if (coordinates != null) onCoordinates.accept(coordinates); }
                                 }
                                 partial.reset(); discardLongLine = false;
                             } else if (!discardLongLine) {

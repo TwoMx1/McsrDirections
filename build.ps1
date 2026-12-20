@@ -1,4 +1,4 @@
-param([ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version = '0.5.0')
+param([ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version = '0.6.0')
 $ErrorActionPreference = 'Stop'
 New-Item -ItemType Directory -Force -Path build/classes, 'release/older versions' | Out-Null
 javac --release 17 -encoding UTF-8 -d build/classes src/*.java

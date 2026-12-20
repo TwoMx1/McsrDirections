@@ -13,6 +13,11 @@ import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.Locale;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.util.regex.*;
 import javax.swing.*;
 import javax.swing.event.DocumentEvent;
@@ -22,7 +27,7 @@ public class McsrDirections {
     private static final Pattern TELEPORT = Pattern.compile("(?:^|\\s)tp\\s+@s\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)(?:\\s|$)");
     private static final Pattern DIMENSION = Pattern.compile("\\bin\\s+([a-z0-9_:.-]+)\\s+run\\s+tp\\b");
     private static final Color BG = new Color(0x2d3138), ROW = new Color(0x292b43), WHITE = new Color(0xeeeeef), RED = new Color(0xdc7477), GREEN = new Color(0x00ce29);
-    private final JFrame frame = new JFrame("MCSR Directions v0.5.0");
+    private final JFrame frame = new JFrame("MCSR Directions v0.6.0");
     private final JTextField targetX = new JTextField(7), targetZ = new JTextField(7);
     private final JComboBox<String> targetDimension = new JComboBox<>(new String[]{"Overworld", "Nether"});
     private final JLabel position = label("Waiting for a Minecraft F3+C snapshot", 13), status = label("Enter target coordinates, then press F3+C in Minecraft.", 13);
@@ -43,10 +48,20 @@ public class McsrDirections {
     private JLabel clipboardModeLabel;
     private boolean showDebug = preferences.getBoolean("showDebug", false);
     private JPanel debugDetails;
+    private JPanel resultsTable;
+    private final Map<String, PlayerRow> playerRows = new LinkedHashMap<>(8, 0.75f, true);
+    private final JLabel logStatus = label("No Minecraft log connected", 12);
+    private ChatLogReader chatReader;
+    private long chatResetTime;
     private Point dragOffset;
     private int customWidth = preferences.getInt("customWidth", 930);
     private int customHeight = preferences.getInt("customHeight", 255);
 
+    private static class PlayerRow {
+        final JLabel name = cell(), location = cell(), distance = cell(), nether = cell(), angle = cell();
+        double x, z;
+        PlayerRow(String player, double x, double z) { name.setText(player); this.x = x; this.z = z; }
+    }
     record Snapshot(double x, double y, double z, double yaw, double pitch, String dimension) {}
     record Guidance(double overworldX, double overworldZ, double netherX, double netherZ, double distance, double yaw, double turn) {}
     static String encodeSnapshot(Snapshot s) {
@@ -160,6 +175,101 @@ public class McsrDirections {
         } catch (NumberFormatException e) {
             location.setText("—"); nether.setText("—"); distance.setText("—"); angle.setText("—");
             status.setText("Enter valid target X and Z coordinates.");
+        } finally { updatePlayerRows(); }
+    }
+    private void updatePlayerRows() {
+        for (PlayerRow row : playerRows.values()) {
+            boolean netherTarget = targetDimension.getSelectedIndex() == 1;
+            double ox = netherTarget ? row.x * 8 : row.x, oz = netherTarget ? row.z * 8 : row.z;
+            row.location.setText(coordinates(ox, oz)); row.nether.setText(coordinates(ox / 8, oz / 8));
+            if (current == null || (!current.dimension.equals("minecraft:overworld") && !current.dimension.equals("minecraft:the_nether"))) {
+                row.distance.setText("—"); row.angle.setText("—"); continue;
+            }
+            Guidance g = guidance(row.x, row.z, netherTarget, current);
+            row.distance.setText(String.format(Locale.US, "%.0f", g.distance));
+            if (Double.isNaN(g.yaw)) row.angle.setText("At target");
+            else row.angle.setText(String.format(Locale.US, "<html>%.2f <span style='color:%s'>(%s %.1f)</span></html>", g.yaw, turnColor(g.turn), g.turn < 0 ? "&lt;-" : "-&gt;", Math.abs(g.turn)));
+        }
+    }
+    private void savePlayers() {
+        StringBuilder saved = new StringBuilder();
+        for (PlayerRow row : playerRows.values()) saved.append(row.name.getText()).append('|').append(row.x).append('|').append(row.z).append('\n');
+        preferences.put("chatPlayers", saved.toString());
+    }
+    private void restorePlayers() {
+        for (String line : preferences.get("chatPlayers", "").split("\n")) {
+            String[] fields = line.split("\\|", -1);
+            if (fields.length != 3 || !fields[0].matches("[A-Za-z0-9_]{1,16}")) continue;
+            try {
+                double x = Double.parseDouble(fields[1]), z = Double.parseDouble(fields[2]);
+                if (Double.isFinite(x) && Double.isFinite(z) && Math.abs(x) <= 30000000 && Math.abs(z) <= 30000000 && playerRows.size() < 6)
+                    playerRows.put(fields[0].toLowerCase(Locale.ROOT), new PlayerRow(fields[0], x, z));
+            } catch (NumberFormatException ignored) { }
+        }
+    }
+    private static void addTableCell(JPanel table, JLabel cell) {
+        int index = table.getComponentCount();
+        double[] widths = {1.0, 1.4, 0.7, 1.4, 2.2};
+        GridBagConstraints c = new GridBagConstraints();
+        c.gridx = index % 5; c.gridy = index / 5; c.weightx = widths[c.gridx]; c.weighty = 1; c.fill = GridBagConstraints.BOTH;
+        cell.setMinimumSize(new Dimension(0, 0)); table.add(cell, c);
+    }
+    private void rebuildPlayerRows() {
+        if (resultsTable == null) return;
+        while (resultsTable.getComponentCount() > 10) resultsTable.remove(10);
+        int fontSize = windowSize.equals("Small") ? 18 : windowSize.equals("Large") ? 24 : 21;
+        for (PlayerRow row : playerRows.values()) {
+            for (JLabel c : new JLabel[]{row.name, row.location, row.distance, row.nether, row.angle}) {
+                c.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, fontSize)); c.setOpaque(true); c.setBackground(ROW); c.setBorder(BorderFactory.createEmptyBorder(5, 3, 5, 3)); addTableCell(resultsTable, c);
+            }
+        }
+        resultsTable.setPreferredSize(new Dimension(700, (2 + playerRows.size()) * 40));
+        resultsTable.revalidate(); resultsTable.repaint();
+        updatePlayerRows();
+    }
+    private void acceptChatCoordinates(ChatLogReader.Coordinates value) {
+        String key = value.player().toLowerCase(Locale.ROOT);
+        PlayerRow row = playerRows.get(key);
+        boolean changedCount = false;
+        if (row == null) {
+            if (playerRows.size() == 6) playerRows.remove(playerRows.keySet().iterator().next());
+            else changedCount = true;
+            row = new PlayerRow(value.player(), value.x(), value.z()); playerRows.put(key, row);
+        } else { row.name.setText(value.player()); row.x = value.x(); row.z = value.z(); }
+        rebuildPlayerRows(); savePlayers();
+        if (changedCount && !windowSize.equals("Custom")) applyAppearance();
+    }
+    private void connectLog(Path log) {
+        if (chatReader != null) { chatReader.close(); chatReader = null; }
+        final ChatLogReader[] holder = new ChatLogReader[1];
+        holder[0] = new ChatLogReader(log, value -> {
+            long received = System.nanoTime();
+            SwingUtilities.invokeLater(() -> { if (chatReader == holder[0] && received >= chatResetTime) acceptChatCoordinates(value); });
+        }, message -> SwingUtilities.invokeLater(() -> { if (chatReader == holder[0]) logStatus.setText(message); }));
+        try {
+            holder[0].start(); chatReader = holder[0]; preferences.put("minecraftLogPath", log.toAbsolutePath().toString());
+            Path absolute = log.toAbsolutePath().normalize();
+            Path game = absolute.getParent() == null ? null : absolute.getParent().getParent();
+            Path instance = game == null ? null : game.getParent();
+            String name = instance != null && instance.getFileName() != null ? instance.getFileName().toString() : absolute.getFileName().toString();
+            logStatus.setText("Connected: " + name);
+        } catch (Exception ex) { logStatus.setText("Could not open Minecraft log; use Detect Prism to select it."); }
+    }
+    private void detectPrismLog() {
+        java.util.List<ChatLogReader.Candidate> candidates = ChatLogReader.discover();
+        if (candidates.isEmpty()) {
+            JFileChooser chooser = new JFileChooser(); chooser.setDialogTitle("Select Minecraft logs/latest.log");
+            if (chooser.showOpenDialog(frame) == JFileChooser.APPROVE_OPTION) connectLog(chooser.getSelectedFile().toPath());
+        } else {
+            Object[] choices = new Object[candidates.size() + 1];
+            for (int i = 0; i < candidates.size(); i++) choices[i] = candidates.get(i);
+            choices[candidates.size()] = "Browse for another log...";
+            Object selected = JOptionPane.showInputDialog(frame, "Choose the Prism instance to read:", "Detect Prism", JOptionPane.QUESTION_MESSAGE, null, choices, choices[0]);
+            if (selected instanceof ChatLogReader.Candidate) connectLog(((ChatLogReader.Candidate) selected).log());
+            else if (selected != null) {
+                JFileChooser chooser = new JFileChooser(); chooser.setDialogTitle("Select Minecraft logs/latest.log");
+                if (chooser.showOpenDialog(frame) == JFileChooser.APPROVE_OPTION) connectLog(chooser.getSelectedFile().toPath());
+            }
         }
     }
     private void readClipboard(boolean manual) {
@@ -239,7 +349,7 @@ public class McsrDirections {
         JPanel root = new JPanel(new BorderLayout()); root.setBackground(ROW);
         JPanel titleBar = new JPanel(new BorderLayout()); titleBar.setBackground(new Color(0x1b1b28));
         JLabel title = label("MCSR Directions", 19); title.setBorder(BorderFactory.createEmptyBorder(0, 9, 0, 0));
-        JLabel version = label(" v0.5.0", 12); version.setForeground(new Color(0x9294a1));
+        JLabel version = label(" v0.6.0", 12); version.setForeground(new Color(0x9294a1));
         JPanel titleText = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0)); titleText.setOpaque(false); titleText.add(title); titleText.add(version);
         titleBar.add(titleText, BorderLayout.WEST);
         JPanel controls = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0)); controls.setOpaque(false);
@@ -250,10 +360,13 @@ public class McsrDirections {
         installWindowDragging(titleBar, frame); installWindowDragging(titleText, frame); installWindowDragging(title, frame); installWindowDragging(version, frame);
         root.add(titleBar, BorderLayout.NORTH);
         JPanel panel = new JPanel(); panel.setBackground(ROW); panel.setLayout(new BoxLayout(panel, BoxLayout.Y_AXIS));
-        JPanel table = new JPanel(new GridLayout(2, 4, 0, 0)); table.setBackground(BG);
-        for (String heading : new String[]{"Location", "Dist.", "Nether", "Angle"}) { JLabel h = label(heading, 24); h.setOpaque(true); h.setBackground(BG); h.setHorizontalAlignment(SwingConstants.CENTER); h.setBorder(BorderFactory.createEmptyBorder(4, 0, 4, 0)); table.add(h); }
-        for (JLabel c : new JLabel[]{location, distance, nether, angle}) { c.setOpaque(true); c.setBackground(ROW); c.setBorder(BorderFactory.createEmptyBorder(5, 3, 5, 3)); table.add(c); }
-        table.setAlignmentX(Component.LEFT_ALIGNMENT); panel.add(table);
+        JPanel table = new JPanel(new GridBagLayout()); resultsTable = table; table.setBackground(BG);
+        for (String heading : new String[]{"IGN", "Location", "Dist.", "Nether", "Angle"}) { JLabel h = label(heading, 20); h.setOpaque(true); h.setBackground(BG); h.setHorizontalAlignment(SwingConstants.CENTER); h.setBorder(BorderFactory.createEmptyBorder(4, 0, 4, 0)); addTableCell(table, h); }
+        JLabel manual = cell(); manual.setText("Manual");
+        for (JLabel c : new JLabel[]{manual, location, distance, nether, angle}) { c.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 21)); c.setOpaque(true); c.setBackground(ROW); c.setBorder(BorderFactory.createEmptyBorder(5, 3, 5, 3)); addTableCell(table, c); }
+        restorePlayers(); rebuildPlayerRows();
+        JScrollPane tableScroll = new JScrollPane(table, JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED, JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
+        tableScroll.setBorder(null); tableScroll.setAlignmentX(Component.LEFT_ALIGNMENT); tableScroll.setMinimumSize(new Dimension(0, 70)); tableScroll.getViewport().setBackground(ROW); panel.add(tableScroll);
         JPanel input = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 8)); input.setBackground(BG); input.setAlignmentX(Component.LEFT_ALIGNMENT);
         targetX.setBackground(new Color(0x202130)); targetX.setForeground(WHITE); targetX.setCaretColor(WHITE);
         targetZ.setBackground(new Color(0x202130)); targetZ.setForeground(WHITE); targetZ.setCaretColor(WHITE);
@@ -262,6 +375,8 @@ public class McsrDirections {
         JButton paste = actionButton("Read clipboard"); input.add(paste); paste.addActionListener(e -> readClipboard(true));
         JButton reset = actionButton("Reset"); input.add(reset); reset.addActionListener(e -> reset());
         panel.add(input);
+        JPanel logPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 2)); logPanel.setBackground(ROW); logPanel.setAlignmentX(Component.LEFT_ALIGNMENT);
+        JButton detect = actionButton("Detect Prism"); detect.addActionListener(e -> detectPrismLog()); logPanel.add(detect); logPanel.add(logStatus); panel.add(logPanel);
         JPanel details = new JPanel(); debugDetails = details; details.setVisible(showDebug); details.setBackground(ROW); details.setBorder(BorderFactory.createEmptyBorder(7, 10, 8, 10)); details.setLayout(new BoxLayout(details, BoxLayout.Y_AXIS)); details.setAlignmentX(Component.LEFT_ALIGNMENT);
         details.add(position); details.add(Box.createVerticalStrut(3)); details.add(status); details.add(Box.createVerticalStrut(3)); details.add(hotkeyStatus); panel.add(details);
         JPanel footer = new JPanel(new BorderLayout()); footer.setBackground(ROW); footer.setMaximumSize(new Dimension(Integer.MAX_VALUE, 15)); footer.setAlignmentX(Component.LEFT_ALIGNMENT);
@@ -289,7 +404,7 @@ public class McsrDirections {
         Timer savePosition = new Timer(400, e -> saveWindowPosition()); savePosition.setRepeats(false);
         frame.addComponentListener(new ComponentAdapter() { public void componentMoved(ComponentEvent e) { if (frame.isShowing()) savePosition.restart(); } });
         frame.addWindowListener(new WindowAdapter() { public void windowClosing(WindowEvent e) {
-            saveTarget(); saveSnapshot(); saveWindowPosition();
+            saveTarget(); saveSnapshot(); savePlayers(); saveWindowPosition(); if (chatReader != null) chatReader.close();
             try { preferences.flush(); } catch (java.util.prefs.BackingStoreException ignored) { }
         } });
         update();
@@ -301,17 +416,21 @@ public class McsrDirections {
         // Retry transient clipboard locks and fall back to polling if the Windows listener fails.
         new Timer(100, e -> { if (!useClipboardListener || !clipboardNotifications || clipboardRetry) readClipboard(false); }).start();
         startHotkeys();
+        String lastLog = preferences.get("minecraftLogPath", "");
+        if (!lastLog.isEmpty()) { try { Path log = Paths.get(lastLog); if (Files.isRegularFile(log)) connectLog(log); } catch (Exception ignored) { } }
         Runtime.getRuntime().addShutdownHook(new Thread(() -> { if (hotkeys != null) hotkeys.close(); }));
     }
     private void reset() {
         // Preserve the last clipboard value so a reset does not immediately re-import it.
         try { previousClipboard = (String) Toolkit.getDefaultToolkit().getSystemClipboard().getData(DataFlavor.stringFlavor); } catch (Exception ignored) { }
+        chatResetTime = System.nanoTime(); playerRows.clear(); savePlayers(); rebuildPlayerRows();
         current = null; saveSnapshot();
         targetX.setText(""); targetZ.setText(""); targetDimension.setSelectedIndex(1);
         position.setText("Waiting for a Minecraft F3+C snapshot");
         status.setText("Cleared. Enter a target and press F3+C in Minecraft.");
         update();
         status.setText("Cleared. Enter a target and press F3+C in Minecraft.");
+        if (!windowSize.equals("Custom")) applyAppearance();
     }
     private void recoverWindow() {
         windowSize = "Medium"; customWidth = 930; customHeight = 270;
@@ -333,8 +452,13 @@ public class McsrDirections {
             }
             default -> frame.setSize(930, showDebug ? 270 : 210);
         }
-        int size = windowSize.equals("Small") ? 22 : windowSize.equals("Large") ? 34 : 28;
+        if (!windowSize.equals("Custom") && !playerRows.isEmpty()) {
+            Rectangle screen = frame.getGraphicsConfiguration().getBounds();
+            frame.setSize(frame.getWidth(), Math.min(screen.height, frame.getHeight() + playerRows.size() * 40));
+        }
+        int size = windowSize.equals("Small") ? 18 : windowSize.equals("Large") ? 24 : 21;
         for (JLabel c : new JLabel[]{location, distance, nether, angle}) c.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, size));
+        rebuildPlayerRows();
     }
     private GlobalHotkeys.Shortcut captureShortcut(JDialog owner) {
         JDialog dialog = new JDialog(owner, "Set hotkey", true);

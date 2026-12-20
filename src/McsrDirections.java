@@ -19,7 +19,7 @@ public class McsrDirections {
     private static final Pattern TELEPORT = Pattern.compile("(?:^|\\s)tp\\s+@s\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)(?:\\s|$)");
     private static final Pattern DIMENSION = Pattern.compile("\\bin\\s+([a-z0-9_:.-]+)\\s+run\\s+tp\\b");
     private static final Color BG = new Color(0x2d3138), ROW = new Color(0x292b43), WHITE = new Color(0xeeeeef), RED = new Color(0xdc7477), GREEN = new Color(0x00ce29);
-    private final JFrame frame = new JFrame("MCSR Directions v0.3.0");
+    private final JFrame frame = new JFrame("MCSR Directions v0.4.0");
     private final JTextField targetX = new JTextField(7), targetZ = new JTextField(7);
     private final JComboBox<String> targetDimension = new JComboBox<>(new String[]{"Overworld", "Nether"});
     private final JLabel position = label("Waiting for a Minecraft F3+C snapshot", 13), status = label("Enter target coordinates, then press F3+C in Minecraft.", 13);
@@ -29,6 +29,7 @@ public class McsrDirections {
     private final JLabel hotkeyStatus = label("Starting global hotkey...", 12);
     private GlobalHotkeys hotkeys;
     private final Preferences preferences = Preferences.userNodeForPackage(McsrDirections.class);
+    private boolean useClipboardListener = preferences.getBoolean("useClipboardListener", false);
     private GlobalHotkeys.Shortcut toggleShortcut = new GlobalHotkeys.Shortcut(preferences.getInt("toggleModifiers", 2), preferences.getInt("toggleKey", KeyEvent.VK_NUMPAD9));
     private GlobalHotkeys.Shortcut resetShortcut = new GlobalHotkeys.Shortcut(preferences.getInt("resetModifiers", 2), preferences.getInt("resetKey", KeyEvent.VK_R));
     private String windowSize = preferences.get("windowSize", "Medium");
@@ -36,6 +37,7 @@ public class McsrDirections {
     private boolean translucent = preferences.getBoolean("translucent", false);
     private boolean toggleOk, resetOk;
     private boolean clipboardNotifications, clipboardRetry;
+    private JLabel clipboardModeLabel;
     private boolean showDebug = preferences.getBoolean("showDebug", false);
     private JPanel debugDetails;
     private Point dragOffset;
@@ -183,7 +185,7 @@ public class McsrDirections {
         JPanel root = new JPanel(new BorderLayout()); root.setBackground(ROW);
         JPanel titleBar = new JPanel(new BorderLayout()); titleBar.setBackground(new Color(0x1b1b28));
         JLabel title = label("MCSR Directions", 19); title.setBorder(BorderFactory.createEmptyBorder(0, 9, 0, 0));
-        JLabel version = label(" v0.3.0", 12); version.setForeground(new Color(0x9294a1));
+        JLabel version = label(" v0.4.0", 12); version.setForeground(new Color(0x9294a1));
         JPanel titleText = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0)); titleText.setOpaque(false); titleText.add(title); titleText.add(version);
         titleBar.add(titleText, BorderLayout.WEST);
         JPanel controls = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0)); controls.setOpaque(false);
@@ -232,7 +234,7 @@ public class McsrDirections {
         applyAppearance(); frame.setLocationRelativeTo(null); frame.setVisible(true);
         readClipboard(false);
         // Retry transient clipboard locks and fall back to polling if the Windows listener fails.
-        new Timer(100, e -> { if (!clipboardNotifications || clipboardRetry) readClipboard(false); }).start();
+        new Timer(100, e -> { if (!useClipboardListener || !clipboardNotifications || clipboardRetry) readClipboard(false); }).start();
         startHotkeys();
         Runtime.getRuntime().addShutdownHook(new Thread(() -> { if (hotkeys != null) hotkeys.close(); }));
     }
@@ -314,9 +316,10 @@ public class McsrDirections {
         JPanel content = new JPanel(new BorderLayout()); content.setBackground(ROW);
         JPanel tabBar = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0)); tabBar.setBackground(new Color(0x1b1b28));
         JPanel cards = new JPanel(new CardLayout()); cards.setBackground(ROW);
-        JButton basicTab = actionButton("Basic"), hotkeyTab = actionButton("Hotkeys"); tabBar.add(basicTab); tabBar.add(hotkeyTab);
+        JButton basicTab = actionButton("Basic"), hotkeyTab = actionButton("Hotkeys"), clipboardTab = actionButton("Clipboard"); tabBar.add(basicTab); tabBar.add(hotkeyTab); tabBar.add(clipboardTab);
         basicTab.addActionListener(e -> ((CardLayout) cards.getLayout()).show(cards, "basic"));
         hotkeyTab.addActionListener(e -> ((CardLayout) cards.getLayout()).show(cards, "hotkeys"));
+        clipboardTab.addActionListener(e -> ((CardLayout) cards.getLayout()).show(cards, "clipboard"));
         content.add(tabBar, BorderLayout.NORTH); content.add(cards, BorderLayout.CENTER);
         JPanel basic = new JPanel(); basic.setBackground(ROW); basic.setBorder(BorderFactory.createEmptyBorder(15, 18, 15, 18)); basic.setLayout(new BoxLayout(basic, BoxLayout.Y_AXIS));
         basic.add(label("Window size", 16));
@@ -345,26 +348,46 @@ public class McsrDirections {
             if (chosen.equals(toggleShortcut)) { JOptionPane.showMessageDialog(dialog, "Choose a different shortcut from Toggle target dimension."); return; }
             resetShortcut = chosen; preferences.putInt("resetModifiers", chosen.modifiers()); preferences.putInt("resetKey", chosen.key()); resetButton.setText(chosen.display()); startHotkeys();
         });
-        cards.add(keys, "hotkeys"); root.add(content, BorderLayout.CENTER); dialog.setContentPane(root); dialog.setSize(520, 310); dialog.setLocationRelativeTo(frame); dialog.setVisible(true);
+        cards.add(keys, "hotkeys");
+        JPanel clipboardPanel = new JPanel(); clipboardPanel.setBackground(ROW); clipboardPanel.setBorder(BorderFactory.createEmptyBorder(18, 18, 18, 18)); clipboardPanel.setLayout(new BoxLayout(clipboardPanel, BoxLayout.Y_AXIS));
+        clipboardPanel.add(label("Clipboard update method", 16));
+        JRadioButton polling = new JRadioButton("Check every 100 ms", !useClipboardListener);
+        JRadioButton listener = new JRadioButton("Windows clipboard listener", useClipboardListener);
+        ButtonGroup methods = new ButtonGroup(); methods.add(polling); methods.add(listener);
+        for (JRadioButton button : new JRadioButton[]{polling, listener}) { button.setBackground(ROW); button.setForeground(WHITE); button.setFocusPainted(false); clipboardPanel.add(button); }
+        clipboardModeLabel = label("", 13); clipboardModeLabel.setForeground(new Color(0xb7b9c9)); clipboardPanel.add(Box.createVerticalStrut(12)); clipboardPanel.add(clipboardModeLabel);
+        polling.addActionListener(e -> setClipboardMode(false)); listener.addActionListener(e -> setClipboardMode(true));
+        updateClipboardModeLabel(); cards.add(clipboardPanel, "clipboard");
+        root.add(content, BorderLayout.CENTER); dialog.setContentPane(root); dialog.setSize(520, 310); dialog.setLocationRelativeTo(frame); dialog.setVisible(true);
+    }
+    private void setClipboardMode(boolean listener) {
+        useClipboardListener = listener; preferences.putBoolean("useClipboardListener", listener);
+        clipboardRetry = true; readClipboard(false); updateClipboardModeLabel();
+    }
+    private void updateClipboardModeLabel() {
+        if (clipboardModeLabel == null) return;
+        if (!useClipboardListener) clipboardModeLabel.setText("Active: polling every 100 ms");
+        else if (clipboardNotifications) clipboardModeLabel.setText("Active: Windows listener (registered)");
+        else clipboardModeLabel.setText("Listener unavailable or starting; using 100 ms polling");
     }
     private void startHotkeys() {
         if (hotkeys != null) hotkeys.close();
-        clipboardNotifications = false;
+        clipboardNotifications = false; updateClipboardModeLabel();
         toggleOk = false; resetOk = false; hotkeyStatus.setText("Starting global hotkeys...");
         GlobalHotkeys instance = new GlobalHotkeys(); hotkeys = instance;
         instance.start(toggleShortcut, resetShortcut, event -> SwingUtilities.invokeLater(() -> {
             if (hotkeys != instance) return;
             switch (event) {
-                case "CLIPBOARD_OK" -> { clipboardNotifications = true; clipboardRetry = true; readClipboard(false); }
-                case "CLIPBOARD_ERROR" -> clipboardNotifications = false;
-                case "CLIPBOARD" -> { clipboardRetry = true; readClipboard(false); }
+                case "CLIPBOARD_OK" -> { clipboardNotifications = true; updateClipboardModeLabel(); if (useClipboardListener) { clipboardRetry = true; readClipboard(false); } }
+                case "CLIPBOARD_ERROR" -> { clipboardNotifications = false; updateClipboardModeLabel(); }
+                case "CLIPBOARD" -> { if (useClipboardListener) { clipboardRetry = true; readClipboard(false); } }
                 case "TOGGLE" -> targetDimension.setSelectedIndex(1 - targetDimension.getSelectedIndex());
                 case "RESET" -> reset();
                 case "TOGGLE_OK" -> { toggleOk = true; updateHotkeyStatus(); }
                 case "RESET_OK" -> { resetOk = true; updateHotkeyStatus(); }
                 case "TOGGLE_ERROR" -> hotkeyStatus.setText("Toggle hotkey unavailable; choose another in Settings.");
                 case "RESET_ERROR" -> hotkeyStatus.setText("Reset hotkey unavailable; choose another in Settings.");
-                case "STOPPED" -> { clipboardNotifications = false; hotkeyStatus.setText("Global hotkeys could not start or stopped."); }
+                case "STOPPED" -> { clipboardNotifications = false; updateClipboardModeLabel(); hotkeyStatus.setText("Global hotkeys could not start or stopped."); }
                 default -> { if (event.startsWith("Global hotkeys")) hotkeyStatus.setText(event); }
             }
         }));

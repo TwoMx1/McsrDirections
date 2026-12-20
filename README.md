@@ -4,7 +4,7 @@ A standalone Minecraft Java Edition travel helper. Enter a target X/Z and briefl
 
 ## Run
 
-Install Java 17 or newer and open `release/McsrDirections-0.3.0.jar`, or run `java -jar release/McsrDirections-0.3.0.jar`. Older builds are in `release/older versions`.
+Install Java 17 or newer and open `release/McsrDirections-0.4.0.jar`, or run `java -jar release/McsrDirections-0.4.0.jar`. Older builds are in `release/older versions`.
 
 1. Select the target dimension (Nether is the default) and enter X and Z.
 2. Briefly press F3+C in Minecraft. Do not hold it: holding the keys can trigger Minecraft's debug crash.
@@ -20,4 +20,4 @@ With a JDK installed, run `./build.ps1`. To build a new release, for example, ru
 
 Inspired by [Ninjabrain Bot](https://github.com/Ninjabrain1/Ninjabrain-Bot), particularly its clipboard-based travel guidance and settings. This project is independently implemented.
 
-On Windows, the app listens for clipboard-change notifications; if notifications are unavailable it checks the clipboard every 100 ms instead.
+In Settings > Clipboard, choose between polling every 100 ms (the default) and Windows clipboard notifications. The panel shows which method is active. If the listener cannot register or stops, the app falls back to 100 ms polling.

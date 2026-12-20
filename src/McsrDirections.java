@@ -1,20 +1,40 @@
 import java.awt.*;
 import java.awt.datatransfer.DataFlavor;
+import java.awt.event.KeyEvent;
+import java.util.prefs.Preferences;
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
 import java.util.Locale;
 import java.util.regex.*;
 import javax.swing.*;
+import javax.swing.event.DocumentEvent;
+import javax.swing.event.DocumentListener;
 
 public class McsrDirections {
-    // Minecraft Java's F3+C copies an /execute ... run tp @s command.
     private static final Pattern TELEPORT = Pattern.compile("(?:^|\\s)tp\\s+@s\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)(?:\\s|$)");
     private static final Pattern DIMENSION = Pattern.compile("\\bin\\s+([a-z0-9_:.-]+)\\s+run\\s+tp\\b");
-    private final JFrame frame = new JFrame("MCSR Directions");
-    private final JTextField targetX = new JTextField(8), targetZ = new JTextField(8);
-    private final JLabel position = new JLabel("Waiting for a Minecraft F3+C snapshot"), result = new JLabel("Enter a target and copy your position in Minecraft."), status = new JLabel(" ");
+    private static final Color BG = new Color(0x2d3138), ROW = new Color(0x292b43), WHITE = new Color(0xeeeeef), RED = new Color(0xdc7477), GREEN = new Color(0x00ce29);
+    private final JFrame frame = new JFrame("MCSR Directions v0.1.0");
+    private final JTextField targetX = new JTextField(7), targetZ = new JTextField(7);
+    private final JComboBox<String> targetDimension = new JComboBox<>(new String[]{"Overworld", "Nether"});
+    private final JLabel position = label("Waiting for a Minecraft F3+C snapshot", 13), status = label("Enter target coordinates, then press F3+C in Minecraft.", 13);
+    private final JLabel location = cell(), distance = cell(), nether = cell(), angle = cell();
     private Snapshot current;
     private String previousClipboard;
+    private final JLabel hotkeyStatus = label("Starting global hotkey...", 12);
+    private GlobalHotkeys hotkeys;
+    private final Preferences preferences = Preferences.userNodeForPackage(McsrDirections.class);
+    private GlobalHotkeys.Shortcut toggleShortcut = new GlobalHotkeys.Shortcut(preferences.getInt("toggleModifiers", 2), preferences.getInt("toggleKey", KeyEvent.VK_NUMPAD9));
+    private GlobalHotkeys.Shortcut resetShortcut = new GlobalHotkeys.Shortcut(preferences.getInt("resetModifiers", 2), preferences.getInt("resetKey", KeyEvent.VK_R));
+    private String windowSize = preferences.get("windowSize", "Medium");
+    private boolean alwaysOnTop = preferences.getBoolean("alwaysOnTop", false);
+    private boolean translucent = preferences.getBoolean("translucent", false);
+    private boolean toggleOk, resetOk;
 
     record Snapshot(double x, double y, double z, double yaw, double pitch, String dimension) {}
+    record Guidance(double overworldX, double overworldZ, double netherX, double netherZ, double distance, double yaw, double turn) {}
     static Snapshot parse(String text) {
         Matcher m = TELEPORT.matcher(text);
         if (!m.find()) return null;
@@ -30,42 +50,175 @@ public class McsrDirections {
     }
     static double normalize(double angle) { return ((angle + 180) % 360 + 360) % 360 - 180; }
     static double targetYaw(double dx, double dz) { return normalize(Math.toDegrees(Math.atan2(-dx, dz))); }
+    static Guidance guidance(double x, double z, boolean targetInNether, Snapshot player) {
+        double ox = targetInNether ? x * 8 : x, oz = targetInNether ? z * 8 : z;
+        double nx = ox / 8, nz = oz / 8;
+        boolean playerInNether = player.dimension.equals("minecraft:the_nether");
+        double dx = (playerInNether ? nx : ox) - player.x, dz = (playerInNether ? nz : oz) - player.z;
+        double dist = Math.hypot(dx, dz), yaw = dist < 1e-9 ? Double.NaN : targetYaw(dx, dz);
+        return new Guidance(ox, oz, nx, nz, dist, yaw, normalize(yaw - player.yaw));
+    }
+    private static JLabel label(String text, int size) { JLabel l = new JLabel(text); l.setForeground(WHITE); l.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, size)); return l; }
+    private static JLabel cell() { JLabel l = label("—", 28); l.setHorizontalAlignment(SwingConstants.CENTER); return l; }
+    private static String number(double value) { if (value == 0) value = 0; return String.format(Locale.US, "%.3f", value).replaceAll("0+$", "").replaceAll("\\.$", ""); }
+    private static String coordinate(double value) { return "<span style='color:" + (value < 0 ? "#dc7477" : "#eeeeef") + "'>" + number(value) + "</span>"; }
+    private static String coordinates(double x, double z) { return "<html>(" + coordinate(x) + ", " + coordinate(z) + ")</html>"; }
+    // A small angular error is green; larger corrections become yellow, orange and red.
+    static String turnColor(double turn) {
+        double amount = Math.abs(turn);
+        if (amount < 1) return "#00ce29";
+        if (amount < 5) return "#e8d34a";
+        if (amount < 15) return "#ef9b42";
+        return "#dc7477";
+    }
     private void update() {
-        if (current == null) return;
-        position.setText(String.format(Locale.US, "Position: %.2f, %.2f, %.2f  |  yaw: %.2f°  |  %s", current.x, current.y, current.z, current.yaw, current.dimension));
         try {
             double x = Double.parseDouble(targetX.getText().trim()), z = Double.parseDouble(targetZ.getText().trim());
-            if (!Double.isFinite(x) || !Double.isFinite(z)) throw new NumberFormatException();
-            double dx = x - current.x, dz = z - current.z;
-            double distance = Math.hypot(dx, dz);
-            if (distance < 0.000001) { result.setText("You are at the target (horizontal distance: 0 blocks)."); return; }
-            double yaw = targetYaw(dx, dz), turn = normalize(yaw - current.yaw);
-            String direction = Math.abs(turn) < 0.05 ? "On target" : String.format(Locale.US, "Turn %s %.1f°", turn > 0 ? "right" : "left", Math.abs(turn));
-            result.setText(String.format(Locale.US, "Distance: %.1f blocks  |  Aim yaw: %.1f°  |  %s", distance, yaw, direction));
-        } catch (NumberFormatException ex) { result.setText("Enter valid target X and Z coordinates."); }
+            if (!Double.isFinite(x) || !Double.isFinite(z) || Math.abs(x) > 30000000 || Math.abs(z) > 30000000) throw new NumberFormatException();
+            boolean netherTarget = targetDimension.getSelectedIndex() == 1;
+            double ox = netherTarget ? x * 8 : x, oz = netherTarget ? z * 8 : z;
+            location.setText(coordinates(ox, oz)); nether.setText(coordinates(ox / 8, oz / 8));
+            if (current == null) { distance.setText("—"); angle.setText("—"); return; }
+            if (!current.dimension.equals("minecraft:overworld") && !current.dimension.equals("minecraft:the_nether")) {
+                distance.setText("—"); angle.setText("—");
+                status.setText("Unsupported dimension: " + current.dimension + ". Use Overworld or Nether."); return;
+            }
+            Guidance g = guidance(x, z, netherTarget, current);
+            distance.setText(String.format(Locale.US, "%.0f", g.distance));
+            if (Double.isNaN(g.yaw)) angle.setText("At target");
+            else {
+                String arrow = g.turn < 0 ? "&lt;-" : "-&gt;";
+                angle.setText(String.format(Locale.US, "<html>%.2f <span style='color:%s'>(%s %.1f)</span></html>", g.yaw, turnColor(g.turn), arrow, Math.abs(g.turn)));
+            }
+            status.setText("Distance in " + (current.dimension.equals("minecraft:the_nether") ? "Nether" : "Overworld") + " blocks. Press F3+C to refresh.");
+        } catch (NumberFormatException e) {
+            location.setText("—"); nether.setText("—"); distance.setText("—"); angle.setText("—");
+            status.setText("Enter valid target X and Z coordinates.");
+        }
     }
     private void readClipboard(boolean manual) {
         try {
-            Object data = Toolkit.getDefaultToolkit().getSystemClipboard().getData(DataFlavor.stringFlavor);
-            String text = (String) data;
+            String text = (String) Toolkit.getDefaultToolkit().getSystemClipboard().getData(DataFlavor.stringFlavor);
             if (!manual && text.equals(previousClipboard)) return;
             previousClipboard = text;
             Snapshot snapshot = parse(text);
-            if (snapshot != null) { current = snapshot; status.setText("Snapshot received. Press F3+C again to refresh."); update(); }
-            else if (manual) status.setText("Clipboard does not contain a valid F3+C teleport command.");
+            if (snapshot != null) {
+                current = snapshot;
+                position.setText(String.format(Locale.US, "Position: %.2f, %.2f, %.2f  |  yaw: %.2f°  |  %s", current.x, current.y, current.z, current.yaw, current.dimension));
+                update();
+            } else if (manual) status.setText("Clipboard does not contain a valid F3+C teleport command.");
         } catch (Exception ex) { if (manual) status.setText("Clipboard unavailable. Try again."); }
     }
     private void show() {
         frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
-        JPanel panel = new JPanel(); panel.setBorder(BorderFactory.createEmptyBorder(18, 18, 18, 18)); panel.setLayout(new BoxLayout(panel, BoxLayout.Y_AXIS));
-        JPanel target = new JPanel(new FlowLayout(FlowLayout.LEFT, 5, 0));
-        target.add(new JLabel("Target X:")); target.add(targetX); target.add(new JLabel("Z:")); target.add(targetZ);
-        JButton calculate = new JButton("Calculate"), paste = new JButton("Read clipboard"); target.add(calculate); target.add(paste);
-        calculate.addActionListener(e -> update()); paste.addActionListener(e -> readClipboard(true));
-        targetX.addActionListener(e -> update()); targetZ.addActionListener(e -> update());
-        panel.add(target); panel.add(Box.createVerticalStrut(18)); panel.add(position); panel.add(Box.createVerticalStrut(12)); panel.add(result); panel.add(Box.createVerticalStrut(12)); panel.add(status);
-        frame.setContentPane(panel); frame.setSize(720, 230); frame.setLocationRelativeTo(null); frame.setVisible(true);
+        targetDimension.setSelectedIndex(1);
+        JPanel panel = new JPanel(); panel.setBackground(BG); panel.setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12)); panel.setLayout(new BoxLayout(panel, BoxLayout.Y_AXIS));
+        JPanel input = new JPanel(new FlowLayout(FlowLayout.LEFT, 7, 0)); input.setBackground(BG);
+        input.add(label("Target", 15)); input.add(targetDimension); input.add(label("X", 15)); input.add(targetX); input.add(label("Z", 15)); input.add(targetZ);
+        JButton paste = new JButton("Read clipboard"); input.add(paste); paste.addActionListener(e -> readClipboard(true));
+        JButton reset = new JButton("Reset"); input.add(reset); reset.addActionListener(e -> reset());
+        JButton settings = new JButton("⚙"); settings.setToolTipText("Settings"); input.add(settings); settings.addActionListener(e -> showSettings());
+        DocumentListener listener = new DocumentListener() { public void insertUpdate(DocumentEvent e) { update(); } public void removeUpdate(DocumentEvent e) { update(); } public void changedUpdate(DocumentEvent e) { update(); } };
+        targetX.getDocument().addDocumentListener(listener); targetZ.getDocument().addDocumentListener(listener); targetDimension.addActionListener(e -> update());
+        JPanel table = new JPanel(new GridLayout(2, 4, 0, 0)); table.setBackground(BG);
+        for (String title : new String[]{"Location", "Dist.", "Nether", "Angle"}) { JLabel h = label(title, 24); h.setHorizontalAlignment(SwingConstants.CENTER); table.add(h); }
+        for (JLabel c : new JLabel[]{location, distance, nether, angle}) { c.setOpaque(true); c.setBackground(ROW); c.setBorder(BorderFactory.createEmptyBorder(5, 5, 5, 5)); table.add(c); }
+        panel.add(input); panel.add(Box.createVerticalStrut(12)); panel.add(table); panel.add(Box.createVerticalStrut(10)); panel.add(position); panel.add(Box.createVerticalStrut(5)); panel.add(status); panel.add(Box.createVerticalStrut(5)); panel.add(hotkeyStatus);
+        frame.setContentPane(panel); frame.setMinimumSize(new Dimension(760, 255)); applyAppearance(); frame.setLocationRelativeTo(null); frame.setVisible(true);
         new Timer(500, e -> readClipboard(false)).start();
+        startHotkeys();
+        Runtime.getRuntime().addShutdownHook(new Thread(() -> { if (hotkeys != null) hotkeys.close(); }));
+    }
+    private void reset() {
+        // Preserve the last clipboard value so a reset does not immediately re-import it.
+        try { previousClipboard = (String) Toolkit.getDefaultToolkit().getSystemClipboard().getData(DataFlavor.stringFlavor); } catch (Exception ignored) { }
+        current = null;
+        targetX.setText(""); targetZ.setText(""); targetDimension.setSelectedIndex(1);
+        position.setText("Waiting for a Minecraft F3+C snapshot");
+        status.setText("Cleared. Enter a target and press F3+C in Minecraft.");
+        update();
+        status.setText("Cleared. Enter a target and press F3+C in Minecraft.");
+    }
+    private void applyAppearance() {
+        frame.setAlwaysOnTop(alwaysOnTop);
+        try { frame.setOpacity(translucent ? 0.88f : 1f); }
+        catch (UnsupportedOperationException | IllegalComponentStateException ex) { translucent = false; status.setText("Window translucency is not supported on this display."); }
+        switch (windowSize) {
+            case "Small" -> frame.setSize(760, 255);
+            case "Large" -> frame.setSize(1100, 300);
+            default -> frame.setSize(930, 255);
+        }
+        int size = windowSize.equals("Small") ? 22 : windowSize.equals("Large") ? 34 : 28;
+        for (JLabel c : new JLabel[]{location, distance, nether, angle}) c.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, size));
+    }
+    private GlobalHotkeys.Shortcut captureShortcut(JDialog owner) {
+        JDialog dialog = new JDialog(owner, "Set hotkey", true);
+        JLabel prompt = new JLabel("Press Ctrl, Alt or Shift + a key (Esc to cancel)", SwingConstants.CENTER);
+        prompt.setBorder(BorderFactory.createEmptyBorder(24, 24, 24, 24)); dialog.add(prompt);
+        final GlobalHotkeys.Shortcut[] captured = {null};
+        KeyEventDispatcher dispatcher = event -> {
+            if (event.getID() != KeyEvent.KEY_PRESSED) return true;
+            if (event.getKeyCode() == KeyEvent.VK_ESCAPE) { dialog.dispose(); return true; }
+            GlobalHotkeys.Shortcut shortcut = GlobalHotkeys.Shortcut.from(event);
+            if (shortcut != null) { captured[0] = shortcut; dialog.dispose(); }
+            else prompt.setText("Use Ctrl, Alt or Shift + a letter, number, numpad or F key");
+            return true;
+        };
+        KeyboardFocusManager.getCurrentKeyboardFocusManager().addKeyEventDispatcher(dispatcher);
+        dialog.pack(); dialog.setLocationRelativeTo(owner);
+        try { dialog.setVisible(true); } finally { KeyboardFocusManager.getCurrentKeyboardFocusManager().removeKeyEventDispatcher(dispatcher); }
+        return captured[0];
+    }
+    private void showSettings() {
+        JDialog dialog = new JDialog(frame, "Settings", true);
+        JTabbedPane tabs = new JTabbedPane();
+        JPanel basic = new JPanel(); basic.setBorder(BorderFactory.createEmptyBorder(15, 15, 15, 15)); basic.setLayout(new BoxLayout(basic, BoxLayout.Y_AXIS));
+        basic.add(new JLabel("Window size"));
+        JPanel sizes = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 4)); ButtonGroup group = new ButtonGroup();
+        for (String size : new String[]{"Small", "Medium", "Large"}) {
+            JRadioButton button = new JRadioButton(size, size.equals(windowSize)); group.add(button); sizes.add(button);
+            button.addActionListener(e -> { windowSize = size; preferences.put("windowSize", size); applyAppearance(); });
+        }
+        basic.add(sizes);
+        JCheckBox top = new JCheckBox("Always on top", alwaysOnTop), transparent = new JCheckBox("Translucent window", translucent);
+        top.addActionListener(e -> { alwaysOnTop = top.isSelected(); preferences.putBoolean("alwaysOnTop", alwaysOnTop); applyAppearance(); });
+        transparent.addActionListener(e -> { translucent = transparent.isSelected(); applyAppearance(); transparent.setSelected(translucent); preferences.putBoolean("translucent", translucent); });
+        basic.add(top); basic.add(transparent); tabs.addTab("Basic", basic);
+        JPanel keys = new JPanel(new GridLayout(0, 2, 10, 10)); keys.setBorder(BorderFactory.createEmptyBorder(16, 16, 16, 16));
+        JButton toggleButton = new JButton(toggleShortcut.display()), resetButton = new JButton(resetShortcut.display());
+        keys.add(new JLabel("Toggle target dimension")); keys.add(toggleButton); keys.add(new JLabel("Reset all")); keys.add(resetButton);
+        toggleButton.addActionListener(e -> {
+            GlobalHotkeys.Shortcut chosen = captureShortcut(dialog); if (chosen == null) return;
+            if (chosen.equals(resetShortcut)) { JOptionPane.showMessageDialog(dialog, "Choose a different shortcut from Reset all."); return; }
+            toggleShortcut = chosen; preferences.putInt("toggleModifiers", chosen.modifiers()); preferences.putInt("toggleKey", chosen.key()); toggleButton.setText(chosen.display()); startHotkeys();
+        });
+        resetButton.addActionListener(e -> {
+            GlobalHotkeys.Shortcut chosen = captureShortcut(dialog); if (chosen == null) return;
+            if (chosen.equals(toggleShortcut)) { JOptionPane.showMessageDialog(dialog, "Choose a different shortcut from Toggle target dimension."); return; }
+            resetShortcut = chosen; preferences.putInt("resetModifiers", chosen.modifiers()); preferences.putInt("resetKey", chosen.key()); resetButton.setText(chosen.display()); startHotkeys();
+        });
+        tabs.addTab("Hotkeys", keys); dialog.add(tabs); dialog.setSize(470, 240); dialog.setLocationRelativeTo(frame); dialog.setVisible(true);
+    }
+    private void startHotkeys() {
+        if (hotkeys != null) hotkeys.close();
+        toggleOk = false; resetOk = false; hotkeyStatus.setText("Starting global hotkeys...");
+        GlobalHotkeys instance = new GlobalHotkeys(); hotkeys = instance;
+        instance.start(toggleShortcut, resetShortcut, event -> SwingUtilities.invokeLater(() -> {
+            if (hotkeys != instance) return;
+            switch (event) {
+                case "TOGGLE" -> targetDimension.setSelectedIndex(1 - targetDimension.getSelectedIndex());
+                case "RESET" -> reset();
+                case "TOGGLE_OK" -> { toggleOk = true; updateHotkeyStatus(); }
+                case "RESET_OK" -> { resetOk = true; updateHotkeyStatus(); }
+                case "TOGGLE_ERROR" -> hotkeyStatus.setText("Toggle hotkey unavailable; choose another in Settings.");
+                case "RESET_ERROR" -> hotkeyStatus.setText("Reset hotkey unavailable; choose another in Settings.");
+                case "STOPPED" -> hotkeyStatus.setText("Global hotkeys could not start or stopped.");
+                default -> { if (event.startsWith("Global hotkeys")) hotkeyStatus.setText(event); }
+            }
+        }));
+    }
+    private void updateHotkeyStatus() {
+        if (toggleOk && resetOk) hotkeyStatus.setText("Toggle: " + toggleShortcut.display() + "   |   Reset: " + resetShortcut.display());
     }
     public static void main(String[] args) { SwingUtilities.invokeLater(() -> new McsrDirections().show()); }
 }

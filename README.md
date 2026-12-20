@@ -1,25 +1,21 @@
 # MCSR Directions
 
-A small standalone Minecraft Java Edition travel helper. Enter a target X and Z, then press F3+C briefly in Minecraft. The app reads the copied position and facing from your clipboard and shows horizontal distance, target yaw, and how far to turn. Press F3+C again to refresh while travelling.
+A standalone Minecraft Java Edition travel helper. Enter a target X/Z and briefly press F3+C in Minecraft to show the distance, target yaw, and direction to turn. Press F3+C again to refresh.
 
 ## Run
 
-Install Java 17 or newer, then double-click `McsrDirections.jar`, or run `java -jar McsrDirections.jar`.
+Install Java 17 or newer and open `release/McsrDirections-0.1.0.jar`, or run `java -jar release/McsrDirections-0.1.0.jar`. Older builds are in `release/older versions`.
 
-1. Open a world in Minecraft Java Edition and enter the target X and Z in the app.
-2. Briefly press F3+C in the game. Do not hold it: holding the keys can trigger Minecraft's debug crash.
-3. Read the distance and aim guidance. Press F3+C again after moving or turning to update it.
+1. Select the target dimension (Nether is the default) and enter X and Z.
+2. Briefly press F3+C in Minecraft. Do not hold it: holding the keys can trigger Minecraft's debug crash.
+3. Press F3+C again after moving or turning. Location shows the Overworld target and Nether shows the equivalent; distance is measured in your current dimension.
 
-Coordinates are used directly in the current dimension; this version does not convert between the Nether and Overworld. The target is horizontal (X/Z); altitude and pitch are not used. If automatic clipboard reading fails, use **Read clipboard**. Clipboard access requires a graphical desktop session. The app does not predict strongholds or track movement continuously.
+The gear opens settings. The Basic tab has window size, always-on-top, and translucency. The Hotkeys tab lets you click a shortcut and press a replacement. Defaults are Ctrl + Numpad 9 to toggle the target dimension and Ctrl + R to clear the target and current snapshot. Settings persist between launches. Hotkeys work globally on Windows and require Windows PowerShell; if registration fails, choose another shortcut or use the on-screen controls. Num Lock must be on for the default numpad shortcut. Shortcuts support Ctrl, Alt, and Shift combined with a letter, number, numpad digit, or F1–F12.
 
-## Build
+The coordinate conversion is exactly 8:1; fractional coordinates are kept. Nether portal placement is not predicted. The target is horizontal (X/Z); altitude and pitch are not used. Negative coordinates are red. The arrow shows the direction and degrees to turn: under 1° green, under 5° yellow, under 15° orange, and larger corrections red. These color thresholds are approximate, not verified against Ninjabrain Bot. Unsupported dimensions do not produce travel guidance. Clipboard access requires a graphical desktop session. The app does not predict strongholds or track movement continuously.
 
-With a JDK installed, from PowerShell:
+## Build and versioning
 
-```powershell
-./build.ps1
-```
+With a JDK installed, run `./build.ps1`. To build a new release, for example, run `./build.ps1 -Version 0.1.1`; after a successful build, the previous release JAR moves into `release/older versions`. Update the default version in `build.ps1` and the version in the window title and README for the new release. Increment the last number for ordinary changes, the middle number for new features, and the first number only when requested by the project owner. Feature releases reset the last number to zero.
 
-This produces `McsrDirections.jar` without external dependencies.
-
-Inspired by [Ninjabrain Bot](https://github.com/Ninjabrain1/Ninjabrain-Bot), particularly its clipboard-based travel guidance. This project is independently implemented.
+Inspired by [Ninjabrain Bot](https://github.com/Ninjabrain1/Ninjabrain-Bot), particularly its clipboard-based travel guidance and settings. This project is independently implemented.

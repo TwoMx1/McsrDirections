@@ -6,7 +6,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.function.Consumer;
 
-/** Windows RegisterHotKey bridge. Only registered shortcuts are received. */
+/** Windows bridge for registered shortcuts and clipboard-change notifications. */
 public final class GlobalHotkeys implements AutoCloseable {
     public record Shortcut(int modifiers, int key) {
         public String display() {
@@ -45,14 +45,40 @@ public final class GlobalHotkeys implements AutoCloseable {
                 [DllImport("user32.dll", SetLastError=true)] public static extern bool RegisterHotKey(IntPtr h, int id, uint modifiers, uint key);
                 [DllImport("user32.dll")] public static extern bool UnregisterHotKey(IntPtr h, int id);
                 [DllImport("user32.dll")] public static extern int GetMessage(out MSG msg, IntPtr h, uint min, uint max);
+                [DllImport("user32.dll")] public static extern bool TranslateMessage(ref MSG msg);
+                [DllImport("user32.dll")] public static extern IntPtr DispatchMessage(ref MSG msg);
+                [DllImport("user32.dll", SetLastError=true)] public static extern bool AddClipboardFormatListener(IntPtr h);
+                [DllImport("user32.dll")] public static extern bool RemoveClipboardFormatListener(IntPtr h);
+                [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern ushort RegisterClassW(ref WNDCLASS wc);
+                [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr CreateWindowExW(uint ex, string className, string title, uint style, int x, int y, int width, int height, IntPtr parent, IntPtr menu, IntPtr instance, IntPtr param);
+                [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr DefWindowProcW(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam);
+                [DllImport("kernel32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr GetModuleHandleW(string name);
+                public delegate IntPtr WindowProc(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam);
+                [StructLayout(LayoutKind.Sequential, CharSet=CharSet.Unicode)] public struct WNDCLASS {
+                    public uint style; public WindowProc proc; public int classExtra, windowExtra; public IntPtr instance, icon, cursor, background;
+                    public string menuName, className;
+                }
+                private static readonly WindowProc callback = (hwnd, msg, wParam, lParam) => {
+                    if (msg == 0x031d) Console.WriteLine("CLIPBOARD");
+                    return DefWindowProcW(hwnd, msg, wParam, lParam);
+                };
                 public static void Run(int parent) {
                     new Thread(() => { try { Process.GetProcessById(parent).WaitForExit(); } catch {} Environment.Exit(0); }) { IsBackground = true }.Start();
+                    var wc = new WNDCLASS { proc = callback, instance = GetModuleHandleW(null), className = "McsrDirectionsClipboard" };
+                    IntPtr window = IntPtr.Zero;
+                    if (RegisterClassW(ref wc) != 0) window = CreateWindowExW(0, wc.className, "", 0, 0, 0, 0, 0, new IntPtr(-3), IntPtr.Zero, wc.instance, IntPtr.Zero);
+                    bool clipboard = window != IntPtr.Zero && AddClipboardFormatListener(window);
+                    Console.WriteLine(clipboard ? "CLIPBOARD_OK" : "CLIPBOARD_ERROR");
                     bool first = RegisterHotKey(IntPtr.Zero, 1, 0x4000 | MOD1, KEY1);
                     bool second = RegisterHotKey(IntPtr.Zero, 2, 0x4000 | MOD2, KEY2);
                     Console.WriteLine(first ? "TOGGLE_OK" : "TOGGLE_ERROR");
                     Console.WriteLine(second ? "RESET_OK" : "RESET_ERROR");
                     MSG msg;
-                    while (GetMessage(out msg, IntPtr.Zero, 0, 0) > 0) if (msg.message == 0x0312) Console.WriteLine(msg.wParam.ToUInt64() == 1 ? "TOGGLE" : "RESET");
+                    while (GetMessage(out msg, IntPtr.Zero, 0, 0) > 0) {
+                        if (msg.message == 0x0312) Console.WriteLine(msg.wParam.ToUInt64() == 1 ? "TOGGLE" : "RESET");
+                        else { TranslateMessage(ref msg); DispatchMessage(ref msg); }
+                    }
+                    if (clipboard) RemoveClipboardFormatListener(window);
                     if (first) UnregisterHotKey(IntPtr.Zero, 1);
                     if (second) UnregisterHotKey(IntPtr.Zero, 2);
                 }

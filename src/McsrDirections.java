@@ -19,7 +19,7 @@ public class McsrDirections {
     private static final Pattern TELEPORT = Pattern.compile("(?:^|\\s)tp\\s+@s\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)(?:\\s|$)");
     private static final Pattern DIMENSION = Pattern.compile("\\bin\\s+([a-z0-9_:.-]+)\\s+run\\s+tp\\b");
     private static final Color BG = new Color(0x2d3138), ROW = new Color(0x292b43), WHITE = new Color(0xeeeeef), RED = new Color(0xdc7477), GREEN = new Color(0x00ce29);
-    private final JFrame frame = new JFrame("MCSR Directions v0.2.1");
+    private final JFrame frame = new JFrame("MCSR Directions v0.3.0");
     private final JTextField targetX = new JTextField(7), targetZ = new JTextField(7);
     private final JComboBox<String> targetDimension = new JComboBox<>(new String[]{"Overworld", "Nether"});
     private final JLabel position = label("Waiting for a Minecraft F3+C snapshot", 13), status = label("Enter target coordinates, then press F3+C in Minecraft.", 13);
@@ -35,6 +35,9 @@ public class McsrDirections {
     private boolean alwaysOnTop = preferences.getBoolean("alwaysOnTop", false);
     private boolean translucent = preferences.getBoolean("translucent", false);
     private boolean toggleOk, resetOk;
+    private boolean clipboardNotifications, clipboardRetry;
+    private boolean showDebug = preferences.getBoolean("showDebug", false);
+    private JPanel debugDetails;
     private Point dragOffset;
     private int customWidth = preferences.getInt("customWidth", 930);
     private int customHeight = preferences.getInt("customHeight", 255);
@@ -108,8 +111,9 @@ public class McsrDirections {
     private void readClipboard(boolean manual) {
         try {
             String text = (String) Toolkit.getDefaultToolkit().getSystemClipboard().getData(DataFlavor.stringFlavor);
-            if (!manual && text.equals(previousClipboard)) return;
+            if (!manual && text.equals(previousClipboard)) { clipboardRetry = false; return; }
             previousClipboard = text;
+            clipboardRetry = false;
             Snapshot snapshot = parse(text);
             if (snapshot != null) {
                 current = snapshot;
@@ -179,7 +183,7 @@ public class McsrDirections {
         JPanel root = new JPanel(new BorderLayout()); root.setBackground(ROW);
         JPanel titleBar = new JPanel(new BorderLayout()); titleBar.setBackground(new Color(0x1b1b28));
         JLabel title = label("MCSR Directions", 19); title.setBorder(BorderFactory.createEmptyBorder(0, 9, 0, 0));
-        JLabel version = label(" v0.2.1", 12); version.setForeground(new Color(0x9294a1));
+        JLabel version = label(" v0.3.0", 12); version.setForeground(new Color(0x9294a1));
         JPanel titleText = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0)); titleText.setOpaque(false); titleText.add(title); titleText.add(version);
         titleBar.add(titleText, BorderLayout.WEST);
         JPanel controls = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0)); controls.setOpaque(false);
@@ -202,7 +206,7 @@ public class McsrDirections {
         JButton paste = actionButton("Read clipboard"); input.add(paste); paste.addActionListener(e -> readClipboard(true));
         JButton reset = actionButton("Reset"); input.add(reset); reset.addActionListener(e -> reset());
         panel.add(input);
-        JPanel details = new JPanel(); details.setBackground(ROW); details.setBorder(BorderFactory.createEmptyBorder(7, 10, 8, 10)); details.setLayout(new BoxLayout(details, BoxLayout.Y_AXIS)); details.setAlignmentX(Component.LEFT_ALIGNMENT);
+        JPanel details = new JPanel(); debugDetails = details; details.setVisible(showDebug); details.setBackground(ROW); details.setBorder(BorderFactory.createEmptyBorder(7, 10, 8, 10)); details.setLayout(new BoxLayout(details, BoxLayout.Y_AXIS)); details.setAlignmentX(Component.LEFT_ALIGNMENT);
         details.add(position); details.add(Box.createVerticalStrut(3)); details.add(status); details.add(Box.createVerticalStrut(3)); details.add(hotkeyStatus); panel.add(details);
         JPanel footer = new JPanel(new BorderLayout()); footer.setBackground(ROW); footer.setMaximumSize(new Dimension(Integer.MAX_VALUE, 15)); footer.setAlignmentX(Component.LEFT_ALIGNMENT);
         JLabel grip = label("◢", 14); grip.setForeground(new Color(0x9294a1)); grip.setCursor(Cursor.getPredefinedCursor(Cursor.SE_RESIZE_CURSOR));
@@ -215,7 +219,7 @@ public class McsrDirections {
                 Point now = e.getLocationOnScreen();
                 Rectangle screen = frame.getGraphicsConfiguration().getBounds();
                 customWidth = Math.max(760, Math.min(original.width + now.x - start.x, Math.max(760, screen.width)));
-                customHeight = Math.max(270, Math.min(original.height + now.y - start.y, Math.max(270, screen.height)));
+                customHeight = Math.max(showDebug ? 270 : 210, Math.min(original.height + now.y - start.y, Math.max(showDebug ? 270 : 210, screen.height)));
                 windowSize = "Custom"; frame.setSize(customWidth, customHeight);
                 preferences.put("windowSize", windowSize); preferences.putInt("customWidth", customWidth); preferences.putInt("customHeight", customHeight);
             }
@@ -224,9 +228,11 @@ public class McsrDirections {
         grip.addMouseListener(resize); grip.addMouseMotionListener(resize); footer.add(grip, BorderLayout.EAST); footer.setPreferredSize(new Dimension(20, 15)); root.add(footer, BorderLayout.SOUTH);
         DocumentListener listener = new DocumentListener() { public void insertUpdate(DocumentEvent e) { update(); } public void removeUpdate(DocumentEvent e) { update(); } public void changedUpdate(DocumentEvent e) { update(); } };
         targetX.getDocument().addDocumentListener(listener); targetZ.getDocument().addDocumentListener(listener); targetDimension.addActionListener(e -> update());
-        root.add(panel, BorderLayout.CENTER); frame.setContentPane(root); frame.setMinimumSize(new Dimension(760, 270));
+        root.add(panel, BorderLayout.CENTER); frame.setContentPane(root); frame.setMinimumSize(new Dimension(760, 210));
         applyAppearance(); frame.setLocationRelativeTo(null); frame.setVisible(true);
-        new Timer(500, e -> readClipboard(false)).start();
+        readClipboard(false);
+        // Retry transient clipboard locks and fall back to polling if the Windows listener fails.
+        new Timer(100, e -> { if (!clipboardNotifications || clipboardRetry) readClipboard(false); }).start();
         startHotkeys();
         Runtime.getRuntime().addShutdownHook(new Thread(() -> { if (hotkeys != null) hotkeys.close(); }));
     }
@@ -250,15 +256,15 @@ public class McsrDirections {
         try { frame.setOpacity(translucent ? 0.88f : 1f); }
         catch (UnsupportedOperationException | IllegalComponentStateException ex) { translucent = false; status.setText("Window translucency is not supported on this display."); }
         switch (windowSize) {
-            case "Small" -> frame.setSize(760, 270);
-            case "Large" -> frame.setSize(1100, 300);
+            case "Small" -> frame.setSize(760, showDebug ? 270 : 210);
+            case "Large" -> frame.setSize(1100, showDebug ? 300 : 240);
             case "Custom" -> {
                 Rectangle screen = frame.getGraphicsConfiguration().getBounds();
                 customWidth = Math.max(760, Math.min(customWidth, Math.max(760, screen.width)));
-                customHeight = Math.max(270, Math.min(customHeight, Math.max(270, screen.height)));
+                customHeight = Math.max(showDebug ? 270 : 210, Math.min(customHeight, Math.max(showDebug ? 270 : 210, screen.height)));
                 frame.setSize(customWidth, customHeight);
             }
-            default -> frame.setSize(930, 270);
+            default -> frame.setSize(930, showDebug ? 270 : 210);
         }
         int size = windowSize.equals("Small") ? 22 : windowSize.equals("Large") ? 34 : 28;
         for (JLabel c : new JLabel[]{location, distance, nether, angle}) c.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, size));
@@ -280,6 +286,22 @@ public class McsrDirections {
         dialog.pack(); dialog.setLocationRelativeTo(owner);
         try { dialog.setVisible(true); } finally { KeyboardFocusManager.getCurrentKeyboardFocusManager().removeKeyEventDispatcher(dispatcher); }
         return captured[0];
+    }
+    private static class CheckIcon implements Icon {
+        private final boolean checked;
+        CheckIcon(boolean checked) { this.checked = checked; }
+        public int getIconWidth() { return 16; }
+        public int getIconHeight() { return 16; }
+        public void paintIcon(Component c, Graphics g, int x, int y) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            g2.setColor(new Color(0x171823)); g2.fillRect(x, y, 16, 16);
+            if (checked) {
+                g2.setColor(new Color(0x007d19)); g2.fillRect(x + 2, y + 2, 12, 12);
+                g2.setColor(new Color(0x00c52d)); g2.fillRect(x + 3, y + 3, 10, 10);
+                g2.setColor(new Color(0x32e052)); g2.drawLine(x + 4, y + 4, x + 12, y + 4);
+            } else { g2.setColor(new Color(0x202130)); g2.fillRect(x + 2, y + 2, 12, 12); }
+            g2.dispose();
+        }
     }
     private void showSettings() {
         JDialog dialog = new JDialog(frame, "Settings", true); dialog.setUndecorated(true);
@@ -304,11 +326,12 @@ public class McsrDirections {
             button.addActionListener(e -> { windowSize = size; preferences.put("windowSize", size); applyAppearance(); });
         }
         basic.add(sizes); JLabel hint = label("Custom: drag the bottom-right corner of the main window", 12); hint.setForeground(new Color(0xb7b9c9)); basic.add(hint); basic.add(Box.createVerticalStrut(10));
-        JCheckBox top = new JCheckBox("Always on top", alwaysOnTop), transparent = new JCheckBox("Translucent window", translucent);
-        for (JCheckBox box : new JCheckBox[]{top, transparent}) { box.setForeground(WHITE); box.setBackground(ROW); box.setFocusPainted(false); }
+        JCheckBox top = new JCheckBox("Always on top", alwaysOnTop), transparent = new JCheckBox("Translucent window", translucent), debug = new JCheckBox("Show debug information", showDebug);
+        for (JCheckBox box : new JCheckBox[]{top, transparent, debug}) { box.setForeground(WHITE); box.setBackground(ROW); box.setFocusPainted(false); box.setIcon(new CheckIcon(false)); box.setSelectedIcon(new CheckIcon(true)); box.setIconTextGap(8); }
         top.addActionListener(e -> { alwaysOnTop = top.isSelected(); preferences.putBoolean("alwaysOnTop", alwaysOnTop); applyAppearance(); });
         transparent.addActionListener(e -> { translucent = transparent.isSelected(); applyAppearance(); transparent.setSelected(translucent); preferences.putBoolean("translucent", translucent); });
-        basic.add(top); basic.add(transparent); cards.add(basic, "basic");
+        debug.addActionListener(e -> { showDebug = debug.isSelected(); preferences.putBoolean("showDebug", showDebug); debugDetails.setVisible(showDebug); applyAppearance(); frame.revalidate(); frame.repaint(); });
+        basic.add(top); basic.add(transparent); basic.add(debug); cards.add(basic, "basic");
         JPanel keys = new JPanel(new GridLayout(0, 2, 10, 10)); keys.setBackground(ROW); keys.setBorder(BorderFactory.createEmptyBorder(16, 16, 16, 16));
         JButton toggleButton = actionButton(toggleShortcut.display()), resetButton = actionButton(resetShortcut.display());
         keys.add(label("Toggle target dimension", 14)); keys.add(toggleButton); keys.add(label("Reset all", 14)); keys.add(resetButton);
@@ -322,22 +345,26 @@ public class McsrDirections {
             if (chosen.equals(toggleShortcut)) { JOptionPane.showMessageDialog(dialog, "Choose a different shortcut from Toggle target dimension."); return; }
             resetShortcut = chosen; preferences.putInt("resetModifiers", chosen.modifiers()); preferences.putInt("resetKey", chosen.key()); resetButton.setText(chosen.display()); startHotkeys();
         });
-        cards.add(keys, "hotkeys"); root.add(content, BorderLayout.CENTER); dialog.setContentPane(root); dialog.setSize(520, 270); dialog.setLocationRelativeTo(frame); dialog.setVisible(true);
+        cards.add(keys, "hotkeys"); root.add(content, BorderLayout.CENTER); dialog.setContentPane(root); dialog.setSize(520, 310); dialog.setLocationRelativeTo(frame); dialog.setVisible(true);
     }
     private void startHotkeys() {
         if (hotkeys != null) hotkeys.close();
+        clipboardNotifications = false;
         toggleOk = false; resetOk = false; hotkeyStatus.setText("Starting global hotkeys...");
         GlobalHotkeys instance = new GlobalHotkeys(); hotkeys = instance;
         instance.start(toggleShortcut, resetShortcut, event -> SwingUtilities.invokeLater(() -> {
             if (hotkeys != instance) return;
             switch (event) {
+                case "CLIPBOARD_OK" -> { clipboardNotifications = true; clipboardRetry = true; readClipboard(false); }
+                case "CLIPBOARD_ERROR" -> clipboardNotifications = false;
+                case "CLIPBOARD" -> { clipboardRetry = true; readClipboard(false); }
                 case "TOGGLE" -> targetDimension.setSelectedIndex(1 - targetDimension.getSelectedIndex());
                 case "RESET" -> reset();
                 case "TOGGLE_OK" -> { toggleOk = true; updateHotkeyStatus(); }
                 case "RESET_OK" -> { resetOk = true; updateHotkeyStatus(); }
                 case "TOGGLE_ERROR" -> hotkeyStatus.setText("Toggle hotkey unavailable; choose another in Settings.");
                 case "RESET_ERROR" -> hotkeyStatus.setText("Reset hotkey unavailable; choose another in Settings.");
-                case "STOPPED" -> hotkeyStatus.setText("Global hotkeys could not start or stopped.");
+                case "STOPPED" -> { clipboardNotifications = false; hotkeyStatus.setText("Global hotkeys could not start or stopped."); }
                 default -> { if (event.startsWith("Global hotkeys")) hotkeyStatus.setText(event); }
             }
         }));

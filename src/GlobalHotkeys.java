@@ -33,6 +33,9 @@ public final class GlobalHotkeys implements AutoCloseable {
     private volatile Process process;
     private volatile boolean closed;
     public void start(Shortcut toggle, Shortcut reset, Consumer<String> message) {
+        start(toggle, reset, null, message);
+    }
+    public void start(Shortcut toggle, Shortcut reset, Shortcut visibility, Consumer<String> message) {
         if (!System.getProperty("os.name").toLowerCase().contains("windows")) { message.accept("Global hotkeys require Windows."); return; }
         String script = """
             $ErrorActionPreference = 'Stop'
@@ -75,16 +78,25 @@ public final class GlobalHotkeys implements AutoCloseable {
                     Console.WriteLine(clipboard ? "CLIPBOARD_OK" : "CLIPBOARD_ERROR");
                     bool first = RegisterHotKey(IntPtr.Zero, 1, 0x4000 | MOD1, KEY1);
                     bool second = RegisterHotKey(IntPtr.Zero, 2, 0x4000 | MOD2, KEY2);
+                    bool wantsThird = KEY3 != 0;
+                    bool third = wantsThird && RegisterHotKey(IntPtr.Zero, 3, 0x4000 | MOD3, KEY3);
                     Console.WriteLine(first ? "TOGGLE_OK" : "TOGGLE_ERROR");
                     Console.WriteLine(second ? "RESET_OK" : "RESET_ERROR");
+                    Console.WriteLine(!wantsThird ? "VISIBILITY_UNSET" : third ? "VISIBILITY_OK" : "VISIBILITY_ERROR");
                     MSG msg;
                     while (GetMessage(out msg, IntPtr.Zero, 0, 0) > 0) {
-                        if (msg.message == 0x0312) Console.WriteLine(msg.wParam.ToUInt64() == 1 ? "TOGGLE" : "RESET");
+                        if (msg.message == 0x0312) {
+                            ulong id = msg.wParam.ToUInt64();
+                            if (id == 1) Console.WriteLine("TOGGLE");
+                            else if (id == 2) Console.WriteLine("RESET");
+                            else if (id == 3) Console.WriteLine("VISIBILITY");
+                        }
                         else { TranslateMessage(ref msg); DispatchMessage(ref msg); }
                     }
                     if (clipboard) RemoveClipboardFormatListener(window);
                     if (first) UnregisterHotKey(IntPtr.Zero, 1);
                     if (second) UnregisterHotKey(IntPtr.Zero, 2);
+                    if (third) UnregisterHotKey(IntPtr.Zero, 3);
                 }
             }
             '@
@@ -92,7 +104,9 @@ public final class GlobalHotkeys implements AutoCloseable {
             [McsrHotkey]::Run(PARENT_PID)
             """.replace("PARENT_PID", Long.toString(ProcessHandle.current().pid()))
                 .replace("MOD1", Integer.toString(toggle.modifiers())).replace("KEY1", Integer.toString(toggle.key()))
-                .replace("MOD2", Integer.toString(reset.modifiers())).replace("KEY2", Integer.toString(reset.key()));
+                .replace("MOD2", Integer.toString(reset.modifiers())).replace("KEY2", Integer.toString(reset.key()))
+                .replace("MOD3", Integer.toString(visibility == null ? 0 : visibility.modifiers()))
+                .replace("KEY3", Integer.toString(visibility == null ? 0 : visibility.key()));
         String encoded = Base64.getEncoder().encodeToString(script.getBytes(StandardCharsets.UTF_16LE));
         Thread thread = new Thread(() -> {
             try {

@@ -4,7 +4,7 @@ A standalone Minecraft Java Edition travel helper. Enter a target X/Z and briefl
 
 ## Run
 
-Install Java 17 or newer and open `release/McsrDirections-1.0.1.jar`, or run `java -jar release/McsrDirections-1.0.1.jar`. Older builds are in `release/older versions`.
+Install Java 17 or newer and open `release/McsrDirections-1.1.0.jar`, or run `java -jar release/McsrDirections-1.1.0.jar`. Older builds are in `release/older versions`.
 
 1. Select the target dimension (Nether is the default) and enter X and Z.
 2. Briefly press F3+C in Minecraft. Do not hold it: holding the keys can trigger Minecraft's debug crash.
@@ -16,7 +16,7 @@ The coordinate conversion is exactly 8:1; fractional coordinates are kept. Nethe
 
 ## Build and versioning
 
-With a JDK installed, run `./build.ps1`. To build a new release, for example, run `./build.ps1 -Version 1.0.2`; after a successful build, the previous release JAR moves into `release/older versions`. Update the default version in `build.ps1` and the version in the window title and README for the new release. Increment the last number for ordinary changes, the middle number for new features, and the first number only when requested by the project owner. Feature releases reset the last number to zero.
+With a JDK installed, run `./build.ps1`. To build a new release, for example, run `./build.ps1 -Version 1.1.1`; after a successful build, the previous release JAR moves into `release/older versions`. Update the default version in `build.ps1` and the version in the window title and README for the new release. Increment the last number for ordinary changes, the middle number for new features, and the first number only when requested by the project owner. Feature releases reset the last number to zero.
 
 Inspired by [Ninjabrain Bot](https://github.com/Ninjabrain1/Ninjabrain-Bot), particularly its clipboard-based travel guidance and settings. This project is independently implemented.
 
@@ -43,3 +43,5 @@ In Settings > Profile, set your Minecraft IGN (default: `2Mx`). Matching player 
 ## License
 
 Copyright © 2026 2Mx. MCSR Directions is licensed under the [GNU General Public License, version 3 only](LICENSE). See [COPYRIGHT](COPYRIGHT) for the project notice.
+
+In Settings > Hotkeys, assign a shortcut to Show / hide window (unassigned by default). The app continues reading F3+C and chat while hidden. It requests that Windows show the window without activating it, although focus behavior can vary with display mode and other software. Use the Clear button to unassign the shortcut.

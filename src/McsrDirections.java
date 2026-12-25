@@ -32,7 +32,7 @@ public class McsrDirections {
     private static final Pattern TELEPORT = Pattern.compile("(?:^|\\s)tp\\s+@s\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)\\s+([-+0-9.eE]+)(?:\\s|$)");
     private static final Pattern DIMENSION = Pattern.compile("\\bin\\s+([a-z0-9_:.-]+)\\s+run\\s+tp\\b");
     private static final Color BG = new Color(0x2d3138), ROW = new Color(0x292b43), WHITE = new Color(0xeeeeef), RED = new Color(0xdc7477), GREEN = new Color(0x00ce29);
-    private final JFrame frame = new JFrame("MCSR Directions v1.0.1");
+    private final JFrame frame = new JFrame("MCSR Directions v1.1.0");
     private final JTextField targetX = new JTextField(7), targetZ = new JTextField(7);
     private final JComboBox<String> targetDimension = new JComboBox<>(new String[]{"Overworld", "Nether"});
     private final JLabel position = label("Waiting for a Minecraft F3+C snapshot", 13), status = label("Enter target coordinates, then press F3+C in Minecraft.", 13);
@@ -55,6 +55,9 @@ public class McsrDirections {
     };
     private GlobalHotkeys.Shortcut toggleShortcut = new GlobalHotkeys.Shortcut(preferences.getInt("toggleModifiers", 2), preferences.getInt("toggleKey", KeyEvent.VK_NUMPAD9));
     private GlobalHotkeys.Shortcut resetShortcut = new GlobalHotkeys.Shortcut(preferences.getInt("resetModifiers", 2), preferences.getInt("resetKey", KeyEvent.VK_R));
+    private GlobalHotkeys.Shortcut visibilityShortcut = preferences.getInt("visibilityKey", 0) == 0 ? null : new GlobalHotkeys.Shortcut(preferences.getInt("visibilityModifiers", 2), preferences.getInt("visibilityKey", 0));
+    private String visibilityRegistration = "Not assigned";
+    private JLabel visibilityFeedback;
     private String windowSize = preferences.get("windowSize", "Medium");
     private boolean alwaysOnTop = preferences.getBoolean("alwaysOnTop", false);
     private boolean translucent = preferences.getBoolean("translucent", false);
@@ -541,6 +544,8 @@ public class McsrDirections {
     }
     private void show() {
         frame.setUndecorated(true);
+        // Requesting visibility should not activate the game helper window.
+        frame.setAutoRequestFocus(false);
         setApplicationIcon();
         frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
         // Reset the potentially oversized saved dimensions once when upgrading.
@@ -560,7 +565,7 @@ public class McsrDirections {
         JPanel root = new JPanel(new BorderLayout()); root.setBackground(ROW);
         JPanel titleBar = new JPanel(new BorderLayout()); mainTitleBar = titleBar; titleBar.setBackground(new Color(0x1b1b28));
         JLabel title = label("MCSR Directions", 19); title.setBorder(BorderFactory.createEmptyBorder(0, 9, 0, 0));
-        JLabel version = label(" v1.0.1", 12); version.setForeground(new Color(0x9294a1));
+        JLabel version = label(" v1.1.0", 12); version.setForeground(new Color(0x9294a1));
         JLabel credit = label("  by 2Mx", 12); credit.setForeground(new Color(0xffd700));
         FlowLayout titleLayout = new FlowLayout(FlowLayout.LEFT, 0, 0); titleLayout.setAlignOnBaseline(true);
         JPanel titleText = new JPanel(titleLayout); titleText.setOpaque(false); titleText.add(title); titleText.add(version); titleText.add(credit);
@@ -690,7 +695,21 @@ public class McsrDirections {
         for (JLabel c : new JLabel[]{location, distance, nether, angle}) c.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, size));
         rebuildPlayerRows();
     }
+    static boolean shouldShowWindow(boolean visible, int state) { return !visible || (state & Frame.ICONIFIED) != 0; }
+    private void toggleWindowVisibility() {
+        if (shouldShowWindow(frame.isVisible(), frame.getExtendedState())) {
+            frame.setAutoRequestFocus(false);
+            if ((frame.getExtendedState() & Frame.ICONIFIED) != 0) frame.setExtendedState(frame.getExtendedState() & ~Frame.ICONIFIED);
+            if (!frame.isVisible()) { applyAppearance(); frame.setVisible(true); update(); }
+        } else {
+            if (settingsDialog != null) settingsDialog.dispose();
+            saveWindowPosition(); frame.setVisible(false);
+        }
+    }
     private GlobalHotkeys.Shortcut captureShortcut(JDialog owner) {
+        // Free registered shortcuts while recording so Windows delivers the pressed keys here.
+        GlobalHotkeys previous = hotkeys; hotkeys = null; clipboardNotifications = false;
+        if (previous != null) previous.close();
         JDialog dialog = new JDialog(owner, "Set hotkey", true);
         JLabel prompt = new JLabel("Press Ctrl, Alt or Shift + a key (Esc to cancel)", SwingConstants.CENTER);
         prompt.setBorder(BorderFactory.createEmptyBorder(24, 24, 24, 24)); dialog.add(prompt);
@@ -705,7 +724,10 @@ public class McsrDirections {
         };
         KeyboardFocusManager.getCurrentKeyboardFocusManager().addKeyEventDispatcher(dispatcher);
         dialog.pack(); dialog.setLocationRelativeTo(owner);
-        try { dialog.setVisible(true); } finally { KeyboardFocusManager.getCurrentKeyboardFocusManager().removeKeyEventDispatcher(dispatcher); }
+        try { dialog.setVisible(true); } finally {
+            KeyboardFocusManager.getCurrentKeyboardFocusManager().removeKeyEventDispatcher(dispatcher);
+            startHotkeys();
+        }
         return captured[0];
     }
     private static class CheckIcon implements Icon {
@@ -804,16 +826,30 @@ public class McsrDirections {
         basic.add(top); basic.add(transparent); basic.add(debug); basic.add(automatic); basic.add(manual); basic.add(fitHeight); cards.add(basic, "basic");
         JPanel keys = new JPanel(new GridLayout(0, 2, 10, 10)); keys.setBackground(ROW); keys.setBorder(BorderFactory.createEmptyBorder(16, 16, 16, 16));
         JButton toggleButton = actionButton(toggleShortcut.display()), resetButton = actionButton(resetShortcut.display());
-        keys.add(label("Toggle target dimension", 14)); keys.add(toggleButton); keys.add(label("Reset all", 14)); keys.add(resetButton);
+        JButton visibilityButton = actionButton(visibilityShortcut == null ? "Not assigned" : visibilityShortcut.display());
+        JButton clearVisibility = actionButton("Clear show/hide hotkey");
+        visibilityFeedback = label("", 12); visibilityFeedback.setForeground(new Color(0xb7b9c9));
+        keys.add(label("Toggle target dimension", 14)); keys.add(toggleButton);
+        keys.add(label("Reset all", 14)); keys.add(resetButton);
+        keys.add(label("Show / hide window", 14)); keys.add(visibilityButton);
+        keys.add(visibilityFeedback); keys.add(clearVisibility); updateVisibilityFeedback();
         toggleButton.addActionListener(e -> {
             GlobalHotkeys.Shortcut chosen = captureShortcut(dialog); if (chosen == null) return;
-            if (chosen.equals(resetShortcut)) { JOptionPane.showMessageDialog(dialog, "Choose a different shortcut from Reset all."); return; }
+            if (chosen.equals(resetShortcut) || chosen.equals(visibilityShortcut)) { JOptionPane.showMessageDialog(dialog, "Choose a shortcut that is not already in use by this app."); return; }
             toggleShortcut = chosen; preferences.putInt("toggleModifiers", chosen.modifiers()); preferences.putInt("toggleKey", chosen.key()); toggleButton.setText(chosen.display()); startHotkeys();
         });
         resetButton.addActionListener(e -> {
             GlobalHotkeys.Shortcut chosen = captureShortcut(dialog); if (chosen == null) return;
-            if (chosen.equals(toggleShortcut)) { JOptionPane.showMessageDialog(dialog, "Choose a different shortcut from Toggle target dimension."); return; }
+            if (chosen.equals(toggleShortcut) || chosen.equals(visibilityShortcut)) { JOptionPane.showMessageDialog(dialog, "Choose a shortcut that is not already in use by this app."); return; }
             resetShortcut = chosen; preferences.putInt("resetModifiers", chosen.modifiers()); preferences.putInt("resetKey", chosen.key()); resetButton.setText(chosen.display()); startHotkeys();
+        });
+        visibilityButton.addActionListener(e -> {
+            GlobalHotkeys.Shortcut chosen = captureShortcut(dialog); if (chosen == null) return;
+            if (chosen.equals(toggleShortcut) || chosen.equals(resetShortcut)) { JOptionPane.showMessageDialog(dialog, "Choose a shortcut that is not already in use by this app."); return; }
+            visibilityShortcut = chosen; preferences.putInt("visibilityModifiers", chosen.modifiers()); preferences.putInt("visibilityKey", chosen.key()); visibilityButton.setText(chosen.display()); startHotkeys();
+        });
+        clearVisibility.addActionListener(e -> {
+            visibilityShortcut = null; preferences.remove("visibilityModifiers"); preferences.remove("visibilityKey"); visibilityButton.setText("Not assigned"); startHotkeys();
         });
         cards.add(keys, "hotkeys");
         JPanel clipboardPanel = new JPanel(); clipboardPanel.setBackground(ROW); clipboardPanel.setBorder(BorderFactory.createEmptyBorder(18, 18, 18, 18)); clipboardPanel.setLayout(new BoxLayout(clipboardPanel, BoxLayout.Y_AXIS));
@@ -899,9 +935,9 @@ public class McsrDirections {
     private void startHotkeys() {
         if (hotkeys != null) hotkeys.close();
         clipboardNotifications = false; updateClipboardModeLabel();
-        toggleOk = false; resetOk = false; hotkeyStatus.setText("Starting global hotkeys...");
+        toggleOk = false; resetOk = false; visibilityRegistration = visibilityShortcut == null ? "Not assigned" : "Starting..."; updateVisibilityFeedback(); hotkeyStatus.setText("Starting global hotkeys...");
         GlobalHotkeys instance = new GlobalHotkeys(); hotkeys = instance;
-        instance.start(toggleShortcut, resetShortcut, event -> SwingUtilities.invokeLater(() -> {
+        instance.start(toggleShortcut, resetShortcut, visibilityShortcut, event -> SwingUtilities.invokeLater(() -> {
             if (hotkeys != instance) return;
             switch (event) {
                 case "CLIPBOARD_OK" -> { clipboardNotifications = true; updateClipboardModeLabel(); if (useClipboardListener) { clipboardRetry = true; readClipboard(false); } }
@@ -909,17 +945,22 @@ public class McsrDirections {
                 case "CLIPBOARD" -> { if (useClipboardListener) { clipboardRetry = true; readClipboard(false); } }
                 case "TOGGLE" -> targetDimension.setSelectedIndex(1 - targetDimension.getSelectedIndex());
                 case "RESET" -> reset();
+                case "VISIBILITY" -> toggleWindowVisibility();
+                case "VISIBILITY_OK" -> { visibilityRegistration = "Ready"; updateVisibilityFeedback(); updateHotkeyStatus(); }
+                case "VISIBILITY_ERROR" -> { visibilityRegistration = "Unavailable; choose another"; updateVisibilityFeedback(); }
+                case "VISIBILITY_UNSET" -> { visibilityRegistration = "Not assigned"; updateVisibilityFeedback(); }
                 case "TOGGLE_OK" -> { toggleOk = true; updateHotkeyStatus(); }
                 case "RESET_OK" -> { resetOk = true; updateHotkeyStatus(); }
                 case "TOGGLE_ERROR" -> hotkeyStatus.setText("Toggle hotkey unavailable; choose another in Settings.");
                 case "RESET_ERROR" -> hotkeyStatus.setText("Reset hotkey unavailable; choose another in Settings.");
-                case "STOPPED" -> { clipboardNotifications = false; updateClipboardModeLabel(); hotkeyStatus.setText("Global hotkeys could not start or stopped."); }
-                default -> { if (event.startsWith("Global hotkeys")) hotkeyStatus.setText(event); }
+                case "STOPPED" -> { clipboardNotifications = false; updateClipboardModeLabel(); visibilityRegistration = "Hotkey service stopped"; updateVisibilityFeedback(); hotkeyStatus.setText("Global hotkeys could not start or stopped."); }
+                default -> { if (event.startsWith("Global hotkeys")) { hotkeyStatus.setText(event); visibilityRegistration = event; updateVisibilityFeedback(); } }
             }
         }));
     }
+    private void updateVisibilityFeedback() { if (visibilityFeedback != null) visibilityFeedback.setText(visibilityRegistration); }
     private void updateHotkeyStatus() {
-        if (toggleOk && resetOk) hotkeyStatus.setText("Toggle: " + toggleShortcut.display() + "   |   Reset: " + resetShortcut.display());
+        if (toggleOk && resetOk) hotkeyStatus.setText("Toggle: " + toggleShortcut.display() + "   |   Reset: " + resetShortcut.display() + (visibilityShortcut == null ? "" : "   |   Window: " + visibilityShortcut.display()));
     }
     public static void main(String[] args) {
         // Windows monitors can have different DPI settings. Keep the logical pixel scale
